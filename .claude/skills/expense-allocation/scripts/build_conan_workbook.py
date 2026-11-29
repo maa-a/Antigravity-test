@@ -21,6 +21,7 @@ from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.utils import get_column_letter as L
 
 SRC, POS_CAFE, POS_POP, OUT = sys.argv[1:5]
+FA_CSV = sys.argv[5] if len(sys.argv) > 5 else None   # 固定資産台帳CSV（社内経理作成。正として扱う）
 OPEN = dt.date(2026, 11, 16)
 MONTHS = []
 y, m = 2026, 7
@@ -136,8 +137,8 @@ master = [
     ('その他', '消耗資材原価', '巾着袋・ポリ袋・保冷剤', '在庫計上', 'カフェ', '飲食販売数', '食材原価同様'),
     ('その他', '消耗資材原価', 'ショッパー', '紐づけ無し', 'カフェ', '', '現時点では委員会紐づけ無し'),
     ('その他', '釣銭準備金', '', '対象外', 'カフェ', '', 'アサヒセキュリティへ一括支払で管理'),
-    ('固定資産', '減価償却', '', '5年按分', 'カフェ', '', '固定資産台帳を後日受領'),
-] + [('販管費', s, '', '5年按分' if s == 'リース料' else '販管費（全額計上）', '両方', '', 'リース11件を後日受領' if s == 'リース料' else '') for s in SGA]
+    ('固定資産', '減価償却', '', '対象外', 'カフェ', '', '固定資産台帳（07_固定資産）で計上。仕入明細で固定資産の取得代金を入れた場合は対象外'),
+] + [('販管費', s, '', '対象外' if s == 'リース料' else '販管費（全額計上）', '両方', '', 'リース資産は固定資産台帳（07）の減価償却で計上。リース料の請求は二重計上しないよう対象外' if s == 'リース料' else '') for s in SGA]
 wm['E1'] = '費目マスタ（キー = 大分類|中分類|詳細。詳細が空の行が標準）'; wm['E1'].font = Font(bold=True)
 header_cols = ['キー', '大分類', '中分類', '詳細', '計上方法', '既定の開催場所', '既定の連動指標', '備考']
 for j, t in enumerate(header_cols, 5):
@@ -197,6 +198,7 @@ for r in src.iter_rows(min_row=4, values_only=True):
     elif himoku == 'その他': big_, mid = 'その他', '釣銭準備金'
     else: big_, mid = BIG.get(himoku, ''), himoku
     if int(r[1]) == 42: big_, mid = '飲食', '飲食資材付随原価'   # テイクアウトボトル特殊試験費（2026-11-29 指示）
+    if int(r[1]) == 7: big_, mid = '固定資産', '減価償却'   # オーダーライン前払（半額）。固定資産台帳 010 で償却（2026-11-29 指示）
     data.append((no, mon.replace(day=1), vendor, str(content).replace('\n', ' '), amt, flag, big_, mid, himoku, memo))
 FIRST = 3
 # No → (連動指標, 総数量, 出所メモ)  出所: 【コナンダイナー】MD計画 ver.5.0「【資材】発注一覧」合計（予備含む製造数）
@@ -215,6 +217,8 @@ for k in range(NROWS):
         vals = {1: no, 2: mon, 3: vendor, 4: content, 5: amt, 6: flag, 7: big_ or None, 8: mid or None, 26: himoku, 27: memo}
         for c, v in vals.items(): wp.cell(r, c, v)
         if flag == '削除(重複)': wp.cell(r, 11, '対象外')
+        if no == 7:
+            wp.cell(r, 27, (memo + ' / ' if memo else '') + 'オーダーライン（リース資産 010、19,500,000円）の前払い半額。残金は後日請求。費用は固定資産台帳の減価償却で計上するため対象外（2026-11-29）')
     for c in (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 15, 17, 18, 21, 22): wp.cell(r, c).fill = INP
     wp.cell(r, 2).number_format = MON; wp.cell(r, 5).number_format = NUM
     key = f'G{r}&"|"&H{r}&"|"&I{r}'; key0 = f'G{r}&"|"&H{r}&"|"'
@@ -346,6 +350,51 @@ for j in range(len(MONTHS)):
     for rr_ in (RYF, RYR, RYT): we.cell(rr_, 8 + j).number_format = NUM; we.cell(rr_, 8 + j).fill = CALC
 wb.defined_names['カフェ比率'] = DefinedName('カフェ比率', attr_text=f"'05_月別計上'!$H${RAT}:${L(7 + len(MONTHS))}${RAT}")
 
+# ---------------- 07_固定資産 ----------------
+wf = wb.create_sheet('07_固定資産')
+wf['A1'] = '固定資産台帳（委員会・社内経理作成。正として扱う）の月別償却額（会計）。開催場所はカフェ'; wf['A1'].font = Font(bold=True)
+fa_cols = ['資産コード', '資産名', '科目', '数量', '供用開始日', '会計 償却方法', '会計 耐用(月数)', '取得価額', '備忘価額(会計)', '税務 耐用年数', '開催場所', '償却累計', '未償却残高']
+for i, t in enumerate(fa_cols, 1):
+    c = wf.cell(2, i, t); c.fill = HDR; c.font = HFONT
+FAC = len(fa_cols) + 1
+for j, mth in enumerate(MONTHS):
+    c = wf.cell(2, FAC + j, mth); c.fill = HDR; c.font = HFONT; c.number_format = MON
+for w, col in zip([9, 24, 14, 6, 11, 14, 9, 13, 9, 9, 8, 13, 13], 'ABCDEFGHIJKLM'): wf.column_dimensions[col].width = w
+for j in range(len(MONTHS)): wf.column_dimensions[L(FAC + j)].width = 12
+wf.freeze_panes = wf.cell(3, FAC).coordinate
+assets = []
+if FA_CSV:
+    import re as _re
+    for rr in csv.reader(open(FA_CSV, encoding='cp932')):
+        if len(rr) < 45 or rr[1] != '0' or rr[0] != '200': continue
+        life = rr[34]; m_ = _re.match(r'(\d+)(年|ヶ月)', life)
+        n_ = int(m_.group(1)) * (12 if m_.group(2) == '年' else 1)
+        if rr[5] == 'リース資産' and n_ < 12: n_ = 60   # 入力ミス（5ヶ月）→ 60ヶ月に修正（2026-11-29 ユーザー指示）
+        d_ = rr[26] or rr[25]
+        assets.append((rr[2], rr[3], rr[5], float(rr[24] or 1), dt.date(int(d_[:4]), int(d_[4:6]), int(d_[6:8])), rr[33], n_,
+                       int(rr[37]), int(rr[44] or 0), rr[30]))
+FA_FIRST = 3; FA_LAST = FA_FIRST + max(len(assets), 1) + 29
+for k in range(FA_LAST - FA_FIRST + 1):
+    r = FA_FIRST + k
+    if k < len(assets):
+        for c, v in enumerate(assets[k], 1): wf.cell(r, c, v)
+        wf.cell(r, 11, 'カフェ')
+    for c in range(1, 12): wf.cell(r, c).fill = INP
+    wf.cell(r, 5).number_format = DATE; wf.cell(r, 8).number_format = NUM
+    wf.cell(r, 12, f'=IF(H{r}="","",SUM({L(FAC)}{r}:{L(FAC + len(MONTHS) - 1)}{r}))').number_format = NUM
+    wf.cell(r, 13, f'=IF(H{r}="","",H{r}-L{r})').number_format = NUM
+    for j in range(len(MONTHS)):
+        col = L(FAC + j)
+        kk = f'((YEAR({col}$2)-YEAR($E{r}))*12+MONTH({col}$2)-MONTH($E{r})+1)'
+        cum = lambda x: f'IF({x}>=$G{r},$H{r}-$I{r},ROUNDDOWN($H{r}*{x}/$G{r},0))'
+        f_ = f'=IF(OR($H{r}="",{kk}<1,{kk}>$G{r}),0,{cum(kk)}-IF({kk}-1<1,0,{cum('(' + kk + '-1)')}))'
+        wf.cell(r, FAC + j, f_).number_format = NUM
+dvp2 = DataValidation(type='list', formula1='"カフェ,POPUP"', allow_blank=True); wf.add_data_validation(dvp2); dvp2.add(f'K{FA_FIRST}:K{FA_LAST}')
+FA_KAMOKU = []
+for a in assets:
+    if a[2] not in FA_KAMOKU: FA_KAMOKU.append(a[2])
+F_ = "'07_固定資産'!"
+
 # ---------------- 06_会計事務所提出 ----------------
 wa = wb.create_sheet('06_会計事務所提出')
 wa['A1'] = '名探偵コナンダイナー 費用計上一覧（会計事務所提出用）'; wa['A1'].font = Font(bold=True, size=14)
@@ -366,6 +415,7 @@ items = []
 for r in master:
     if (r[0], r[1]) not in items: items.append((r[0], r[1]))
 first_item = row
+items = [x for x in items if x != ('固定資産', '減価償却')]
 for big_, mid in items:
     wa.cell(row, 1, big_); wa.cell(row, 2, mid)
     wa.cell(row, 3, f'=IFERROR(INDEX(M_計上方法,MATCH(A{row}&"|"&B{row}&"|",M_キー,0)),"")')
@@ -391,6 +441,15 @@ for big_, label, fml in [
         wa.cell(row, 6 + j, f_).number_format = NUM
     wa.cell(row, 6 + len(MONTHS), f'=SUM(F{row}:{L(5 + len(MONTHS))}{row})').number_format = NUM
     ry_rows.append(row); row += 1
+fa_rows = []
+for km in FA_KAMOKU:
+    wa.cell(row, 1, '固定資産'); wa.cell(row, 2, f'減価償却（{km}）'); wa.cell(row, 3, '固定資産台帳（会計）')
+    wa.cell(row, 4, f'=SUMIFS({F_}$H:$H,{F_}$C:$C,"{km}")').number_format = NUM
+    wa.cell(row, 5, f'=D{row}-{L(6 + len(MONTHS))}{row}').number_format = NUM
+    for j in range(len(MONTHS)):
+        wa.cell(row, 6 + j, f'=SUMIFS({F_}{L(FAC + j)}${FA_FIRST}:{L(FAC + j)}${FA_LAST},{F_}$C${FA_FIRST}:$C${FA_LAST},"{km}")').number_format = NUM
+    wa.cell(row, 6 + len(MONTHS), f'=SUM(F{row}:{L(5 + len(MONTHS))}{row})').number_format = NUM
+    fa_rows.append(row); row += 1
 last_item = row - 1
 for c, t in ((1, '合計'),):
     wa.cell(row, c, t).font = Font(bold=True)
@@ -399,10 +458,10 @@ wa.cell(row, 5, f'=SUM(E{first_item}:E{last_item})').number_format = NUM
 for j in range(len(MONTHS) + 1):
     col = L(6 + j); c = wa.cell(row, 6 + j, f'=SUM({col}{first_item}:{col}{last_item})'); c.number_format = NUM; c.font = Font(bold=True)
 total_row = row; row += 1
-wa.cell(row, 1, '検算（05_月別計上の合計＋販売RY との差 = 0 ならOK）')
+wa.cell(row, 1, '検算（05_月別計上の合計＋販売RY＋固定資産 との差 = 0 ならOK）')
 for j in range(len(MONTHS)):
     col = L(8 + j); acol = L(6 + j)
-    wa.cell(row, 6 + j, f'={acol}{total_row}-SUM({E_}{col}$3:{col}${LAST})-' + '-'.join(f'{acol}{x}' for x in ry_rows)).number_format = NUM
+    wa.cell(row, 6 + j, f'={acol}{total_row}-SUM({E_}{col}$3:{col}${LAST})-' + '-'.join(f'{acol}{x}' for x in ry_rows) + f'-SUM({F_}{L(FAC + j)}${FA_FIRST}:{L(FAC + j)}${FA_LAST})').number_format = NUM
 row += 1
 wa.cell(row, 1, '参考：販売RY合計（売上×料率）')
 for j in range(len(MONTHS)):
@@ -441,6 +500,12 @@ for place in ('カフェ', 'POPUP'):
             for j in range(len(MONTHS) + 1):
                 wa.cell(row, 6 + j, f'={L(6 + j)}{rr_}').number_format = NUM
             row += 1
+    if fa_rows:   # 固定資産（開催場所列で振り分け。現状はすべてカフェ）
+        wa.cell(row, 1, place); wa.cell(row, 2, '固定資産 減価償却')
+        for j in range(len(MONTHS)):
+            wa.cell(row, 6 + j, f'=SUMIFS({F_}{L(FAC + j)}${FA_FIRST}:{L(FAC + j)}${FA_LAST},{F_}$K${FA_FIRST}:$K${FA_LAST},"{place}")').number_format = NUM
+        wa.cell(row, 6 + len(MONTHS), f'=SUM(F{row}:{L(5 + len(MONTHS))}{row})').number_format = NUM
+        row += 1
     wa.cell(row, 1, f'{place} 計').font = Font(bold=True)
     for j in range(len(MONTHS) + 1):
         col = L(6 + j); c = wa.cell(row, 6 + j, f'=SUM({col}{start}:{col}{row - 1})'); c.number_format = NUM; c.font = Font(bold=True)
@@ -448,6 +513,7 @@ for place in ('カフェ', 'POPUP'):
 wa.freeze_panes = 'F6'
 wa.cell(row + 1, 1, '注記：販管費は按分せず計上月に全額。3カ月按分は 初月日割り（休業日除く）＋翌月から3か月を各月の暦日数で取り崩し（最終月で端数調整）。'
                      '在庫計上・販売数分・製造RY型は 03_仕入明細 の連動指標・総数量 と 04_販売実績 から計算。対象外・重複削除は計上しない。')
+wb.move_sheet('07_固定資産', offset=len(wb.sheetnames))
 wb.calculation.fullCalcOnLoad = True
 wb.save(OUT)
 print('saved', OUT, 'rows', len(data))
