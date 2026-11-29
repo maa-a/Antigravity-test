@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""経費按分ブックの Power Query ロジック（PQ_Alloc_Draft / PQ_CloseTarget / PQ_PostingByUnitID）を
+"""経費按分ブック（新案件テンプレート）の Power Query ロジック（PQ_Alloc_Draft / PQ_CloseTarget / PQ_PostingByUnitID）を
 Python で再現し、ブック内の 05/06/07 シートのキャッシュ値と突き合わせる検証ツール。
 
 使い方:
