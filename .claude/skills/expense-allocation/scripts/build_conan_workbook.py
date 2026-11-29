@@ -91,6 +91,7 @@ methods = [  # 計上方法, 計算区分, 説明
     ('販売数分を計上', '販売数', '総数量のうち当月に売れた（配った）数の分だけ計上'),
     ('在庫計上', '販売数', '毎月全数納品後、売れた分のみ計上（販売数分と同じ計算）'),
     ('製造RY型', '販売数', '発注時に確定した金額を、配布・販売数の分だけ計上'),
+    ('RY充当（前払RY）', 'RY充当', 'MG・版権使用料: 支払ったお金を在庫のように扱い、毎月の販売RY（売上×料率）の分だけ取り崩す'),
     ('一括計上', '一括', '計上月に全額'),
     ('販管費（全額計上）', '一括', '販管費は按分しない。計上月に全額'),
     ('5年按分', '5年', '固定資産・リース（月数は設定シート）'),
@@ -122,10 +123,10 @@ master = [
     ('予約', 'レッグス＋HVCフィー', '', '発生時に設定', 'カフェ', '', 'レッグスフィー20%はMD在庫のみで対象外。HVCは確認中'),
     ('予約', 'BBV予約フィー', '', '発生時に設定', 'カフェ', '', ''),
     ('予約', 'サーバー費', '', '一括計上', 'カフェ', '', 'WEB費'),
-    ('共通', 'MG', '', '製造RY型', '両方', '', 'ロイヤリティ（版権元製造RY/販売RY）。総数量・連動指標の入力が必要'),
+    ('共通', 'MG', '', 'RY充当（前払RY）', 'カフェ', '', '前払RY。毎月の飲食RY＋予約RYの分だけ取り崩し、超えた分は販売RYとして計上'),
     ('共通', 'MG相殺分', '', '発生時に設定', '両方', '', ''),
     ('共通', 'BBV固定費', '', '発生時に設定', '両方', '', ''),
-    ('共通', '版権使用料', '', '製造RY型', '両方', '', 'ロイヤリティ扱い。総数量・連動指標の入力が必要'),
+    ('共通', '版権使用料', '', 'RY充当（前払RY）', 'カフェ', '', '版元製造RY・販売RYと同じ扱い。毎月の販売RY相当額で取り崩す（MGとは別枠）'),
     ('共通', 'ノベルティ原価', '', '3カ月按分', '両方', '', '季節・1周年記念など'),
     ('共通', 'デザイン費', '', '3カ月按分', '両方', '', '品目コード按分しない'),
     ('共通', 'AWS使用料', '', '発生時に設定', '両方', '', ''),
@@ -195,6 +196,7 @@ for r in src.iter_rows(min_row=4, values_only=True):
     elif flag == '販管費': big_, mid = '販管費', himoku
     elif himoku == 'その他': big_, mid = 'その他', '釣銭準備金'
     else: big_, mid = BIG.get(himoku, ''), himoku
+    if int(r[1]) == 42: big_, mid = '飲食', '飲食資材付随原価'   # テイクアウトボトル特殊試験費（2026-11-29 指示）
     data.append((no, mon.replace(day=1), vendor, str(content).replace('\n', ' '), amt, flag, big_, mid, himoku, memo))
 FIRST = 3
 # No → (連動指標, 総数量, 出所メモ)  出所: 【コナンダイナー】MD計画 ver.5.0「【資材】発注一覧」合計（予備含む製造数）
@@ -202,9 +204,8 @@ PREM = ('プレミアム人数', 5000, 'MD計画【資材】発注一覧: プレ
 NORM = ('予約者数', 40005, 'MD計画【資材】発注一覧: 通常予約特典 カード付き招待状 製造数40,005（予備含む）')
 NAZO = ('謎解き配布数', 15000, 'MD計画【資材】発注一覧: 謎解きクリア特典202612 ステッカー 製造数15,000')
 QTY = {25: PREM, 26: PREM, 27: PREM, 28: PREM, 29: NORM, 30: NORM, 33: PREM, 34: PREM, 39: NAZO, 40: NAZO,
-       42: (NAZO[0], NAZO[1], NAZO[2] + ' ※テイクアウトボトル試験費。飲食資材付随原価（3カ月）の可能性・要確認'),
        45: PREM, 46: PREM, 48: PREM, 83: PREM,
-       84: (PREM[0], PREM[1], PREM[2] + ' ※特典全般の生産管理費。通常特典にも按分するか要確認'),
+       84: ('予約者数', 45005, '予約特典全般の生産管理費 → 通常40,005＋プレミアム5,000 の製造数合計で按分（2026-11-29 指示）'),
        85: PREM, 97: PREM, 101: PREM, 102: PREM, 103: PREM, 104: PREM, 105: PREM, 106: PREM}
 DEF_IND = {(r[0], r[1]): r[5] for r in master if r[2] == ''}
 for k in range(NROWS):
@@ -300,6 +301,8 @@ for j in range(len(MONTHS)): we.column_dimensions[L(8 + j)].width = 12
 we.freeze_panes = 'H3'
 P = "'03_仕入明細'!"
 SR = "'04_販売実績'!"
+RAT = FIRST + NROWS + 1
+RYF, RYR, RYT = RAT + 2, RAT + 3, RAT + 4
 for k in range(NROWS):
     r = FIRST + k
     for c, ref in zip(range(1, 8), ['A', 'G', 'H', 'D', 'P', 'M', 'E']):
@@ -321,17 +324,26 @@ for k in range(NROWS):
         idx = f'((YEAR({MS})-YEAR({S}))*12+MONTH({MS})-MONTH({S})+1)'
         n = f'((YEAR({E})-YEAR({S}))*12+MONTH({E})-MONTH({S})+1)'
         five = f'IF(OR({idx}<1,{idx}>{n}),0,IF({idx}={n},{rem},ROUND({T}/{n},0)))'
+        used = '0' if r == FIRST else f'SUMIFS({col}$3:{col}{r-1},$C$3:$C{r-1},$C{r},$F$3:$F{r-1},"RY充当")'
+        ryuse = f'IF({MS}<DATE(YEAR({S}),MONTH({S}),1),0,MIN({rem},MAX(0,{col}${RYT}-{used})))'
         fm = (f'=IF({T}="",0,IF({CODE}="一括",{once},IF({CODE}="3カ月",{three},IF({CODE}="販売数",{sales},'
-              f'IF({CODE}="5年",{five},0)))))')
+              f'IF({CODE}="5年",{five},IF({CODE}="RY充当",{ryuse},0))))))')
         c = we.cell(r, 8 + j, fm); c.number_format = NUM
 # 開催場所の比率（両方 の配分）
-RAT = FIRST + NROWS + 1
 we.cell(RAT, 4, 'カフェ比率（「両方」をカフェ/POPUPに分ける率 = 物販売上の比。POPUPの実績が無い月は100%カフェ）※仮').font = Font(bold=True)
 for j in range(len(MONTHS)):
     col = L(8 + j)
     cafe = f'SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$B:$B,"カフェ",{SR}$C:$C,"物販売上(税抜)")'
     pop = f'SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$B:$B,"POPUP",{SR}$C:$C,"物販売上(税抜)")'
     c = we.cell(RAT, 8 + j, f'=IF({pop}=0,1,{cafe}/({cafe}+{pop}))'); c.number_format = '0.0%'; c.fill = CALC
+for rr_, label in ((RYF, '飲食RY（カフェ飲食売上(税抜)×飲食RY率）'), (RYR, '予約RY（(予約者数×予約単価＋プレミアム人数×プレミアム単価)×予約RY率）'), (RYT, '販売RY合計（MG・版権使用料の取り崩し基準）')):
+    we.cell(rr_, 4, label).font = Font(bold=True)
+for j in range(len(MONTHS)):
+    col = L(8 + j)
+    we.cell(RYF, 8 + j, f'=ROUND(SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$B:$B,"カフェ",{SR}$C:$C,"飲食売上(税抜)")*飲食RY率,0)')
+    we.cell(RYR, 8 + j, f'=ROUND((SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$C:$C,"予約者数")*予約単価+SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$C:$C,"プレミアム人数")*プレミアム単価)*予約RY率,0)')
+    we.cell(RYT, 8 + j, f'={col}{RYF}+{col}{RYR}')
+    for rr_ in (RYF, RYR, RYT): we.cell(rr_, 8 + j).number_format = NUM; we.cell(rr_, 8 + j).fill = CALC
 wb.defined_names['カフェ比率'] = DefinedName('カフェ比率', attr_text=f"'05_月別計上'!$H${RAT}:${L(7 + len(MONTHS))}${RAT}")
 
 # ---------------- 06_会計事務所提出 ----------------
@@ -366,13 +378,17 @@ for big_, mid in items:
     row += 1
 # 販売RY（売上から自動計算）
 ry_rows = []
+MGD = lambda c5: f'SUMIFS({E_}{c5}$3:{c5}${LAST},{E_}$C$3:$C${LAST},"MG",{E_}$F$3:$F${LAST},"RY充当")'
+EXC = lambda c5: f'({E_}{c5}${RYT}-{MGD(c5)})'
 for big_, label, fml in [
-    ('飲食', '版権元RY（飲食RY 自動計算）', lambda col: f'=ROUND(SUMIFS({SR}$D:$D,{SR}$A:$A,{col},{SR}$B:$B,"カフェ",{SR}$C:$C,"飲食売上(税抜)")*飲食RY率,0)'),
-    ('予約', '版権元RY（予約RY 自動計算）', lambda col: f'=ROUND((SUMIFS({SR}$D:$D,{SR}$A:$A,{col},{SR}$C:$C,"予約者数")*予約単価+SUMIFS({SR}$D:$D,{SR}$A:$A,{col},{SR}$C:$C,"プレミアム人数")*プレミアム単価)*予約RY率,0)'),
+    ('飲食', '版権元RY（飲食RY・MG取崩を超えた分）', lambda c5: f'=IF({E_}{c5}${RYT}=0,0,ROUND({EXC(c5)}*{E_}{c5}${RYF}/{E_}{c5}${RYT},0))'),
+    ('予約', '版権元RY（予約RY・MG取崩を超えた分）', None),
 ]:
-    wa.cell(row, 1, big_); wa.cell(row, 2, label); wa.cell(row, 3, '販売RY（売上×料率）')
+    wa.cell(row, 1, big_); wa.cell(row, 2, label); wa.cell(row, 3, '販売RY（売上×料率−MG取崩）')
     for j in range(len(MONTHS)):
-        wa.cell(row, 6 + j, fml(f'{L(6 + j)}$5')).number_format = NUM
+        c5 = L(8 + j)
+        f_ = fml(c5) if fml else f'={EXC(c5)}-{L(6 + j)}{row - 1}'
+        wa.cell(row, 6 + j, f_).number_format = NUM
     wa.cell(row, 6 + len(MONTHS), f'=SUM(F{row}:{L(5 + len(MONTHS))}{row})').number_format = NUM
     ry_rows.append(row); row += 1
 last_item = row - 1
@@ -387,6 +403,17 @@ wa.cell(row, 1, '検算（05_月別計上の合計＋販売RY との差 = 0 な�
 for j in range(len(MONTHS)):
     col = L(8 + j); acol = L(6 + j)
     wa.cell(row, 6 + j, f'={acol}{total_row}-SUM({E_}{col}$3:{col}${LAST})-' + '-'.join(f'{acol}{x}' for x in ry_rows)).number_format = NUM
+row += 1
+wa.cell(row, 1, '参考：販売RY合計（売上×料率）')
+for j in range(len(MONTHS)):
+    wa.cell(row, 6 + j, f'={E_}{L(8 + j)}${RYT}').number_format = NUM
+row += 1
+wa.cell(row, 1, '参考：MG残高（月末）＝MG支払累計−取崩累計')
+for j in range(len(MONTHS)):
+    col = L(8 + j); acol = L(6 + j)
+    paid = f"SUMIFS({P}$E:$E,{P}$H:$H,\"MG\",{P}$B:$B,\"<=\"&EOMONTH({acol}$5,0))"
+    used = f'SUMPRODUCT(({E_}$C$3:$C${LAST}="MG")*{E_}$H$3:{col}${LAST})'
+    wa.cell(row, 6 + j, f'={paid}-{used}').number_format = NUM
 row += 2
 # 【2】開催場所別
 wa.cell(row, 1, '【2】開催場所別（「両方」は 05_月別計上 のカフェ比率で配分 ※比率は仮）').font = Font(bold=True); row += 1
