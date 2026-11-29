@@ -197,6 +197,15 @@ for r in src.iter_rows(min_row=4, values_only=True):
     else: big_, mid = BIG.get(himoku, ''), himoku
     data.append((no, mon.replace(day=1), vendor, str(content).replace('\n', ' '), amt, flag, big_, mid, himoku, memo))
 FIRST = 3
+# No → (連動指標, 総数量, 出所メモ)  出所: 【コナンダイナー】MD計画 ver.5.0「【資材】発注一覧」合計（予備含む製造数）
+PREM = ('プレミアム人数', 5000, 'MD計画【資材】発注一覧: プレミアム予約特典 製造数5,000（7種計・予備含む）')
+NORM = ('予約者数', 40005, 'MD計画【資材】発注一覧: 通常予約特典 カード付き招待状 製造数40,005（予備含む）')
+NAZO = ('謎解き配布数', 15000, 'MD計画【資材】発注一覧: 謎解きクリア特典202612 ステッカー 製造数15,000')
+QTY = {25: PREM, 26: PREM, 27: PREM, 28: PREM, 29: NORM, 30: NORM, 33: PREM, 34: PREM, 39: NAZO, 40: NAZO,
+       42: (NAZO[0], NAZO[1], NAZO[2] + ' ※テイクアウトボトル試験費。飲食資材付随原価（3カ月）の可能性・要確認'),
+       45: PREM, 46: PREM, 48: PREM, 83: PREM,
+       84: (PREM[0], PREM[1], PREM[2] + ' ※特典全般の生産管理費。通常特典にも按分するか要確認'),
+       85: PREM, 97: PREM, 101: PREM, 102: PREM, 103: PREM, 104: PREM, 105: PREM, 106: PREM}
 DEF_IND = {(r[0], r[1]): r[5] for r in master if r[2] == ''}
 for k in range(NROWS):
     r = FIRST + k
@@ -226,6 +235,11 @@ for k in range(NROWS):
     if k < len(data) and data[k][6]:   # 連動指標の初期値＝マスタの既定（入力セルなので後から変更可）
         ind = DEF_IND.get((data[k][6], data[k][7]), '')
         if ind: wp.cell(r, 21, ind)
+        if data[k][0] in QTY:
+            ind, qty, note = QTY[data[k][0]]
+            wp.cell(r, 21, ind); wp.cell(r, 22, qty)
+            old = data[k][9] or ''
+            wp.cell(r, 27, (old + ' / ' if old else '') + '総数量: ' + note)
     for c in (19, 20, 17, 18): wp.cell(r, c).number_format = DATE
     for c in (23, 24, 22): wp.cell(r, c).number_format = NUM
     wp.cell(r, 25).font = WARN
@@ -242,7 +256,7 @@ wsr = wb.create_sheet('04_販売実績')
 wsr['A1'] = '販売実績（月×開催場所×指標）　POS は店舗別CSV（カフェ用・POPUP用）を正とする'; wsr['A1'].font = Font(bold=True)
 header(wsr, 2, ['月', '開催場所', '指標', '値', '期間・出所', '', '', '指標一覧', '説明'], [11, 10, 18, 14, 50, 2, 2, 18, 50])
 inds = [('飲食売上(税抜)', '飲食RYの基準（税抜希望小売価格×数量）'), ('飲食販売数', '飲食の販売点数'), ('予約者数', '事前チケット購入者数（税込770円）'),
-        ('プレミアム人数', 'プレミアム特典付き（+税込4,730円）。検品後に確定'), ('物販売上(税抜)', ''), ('物販販売数', ''), ('ショッパー販売数', ''), ('来場者数', '')]
+        ('プレミアム人数', 'プレミアム特典付き（+税込4,730円）。検品後に確定'), ('物販売上(税抜)', ''), ('物販販売数', ''), ('ショッパー販売数', ''), ('来場者数', ''), ('謎解き配布数', '謎解きクリア特典ステッカーの配布数')]
 for i, (n, d) in enumerate(inds, 3): wsr.cell(i, 8, n); wsr.cell(i, 9, d)
 def pos_sum(path):
     g = {'飲食売上(税抜)': 0, '飲食販売数': 0, '物販売上(税抜)': 0, '物販販売数': 0, 'ショッパー販売数': 0}
@@ -270,7 +284,7 @@ for r in range(3, 403):
     wsr.cell(r, 1).number_format = MON; wsr.cell(r, 4).number_format = NUM
     for c in (1, 2, 3, 4, 5): wsr.cell(r, c).fill = INP
 dvp = DataValidation(type='list', formula1='"カフェ,POPUP"', allow_blank=True); wsr.add_data_validation(dvp); dvp.add('B3:B402')
-dvi = DataValidation(type='list', formula1='$H$3:$H$10', allow_blank=True); wsr.add_data_validation(dvi); dvi.add('C3:C402')
+dvi = DataValidation(type='list', formula1='$H$3:$H$11', allow_blank=True); wsr.add_data_validation(dvi); dvi.add('C3:C402')
 wsr.freeze_panes = 'A3'
 
 # ---------------- 05_月別計上 ----------------
