@@ -42,6 +42,8 @@ description: 新案件用の経費按分ブック（templates/経費按分管理
 | `references/workbook-structure.md` | シート・テーブル・列・数式の一覧（テンプレート時点） |
 | `references/pq-logic.md` | Power Query 10本の処理と按分計算式・端数処理 |
 | `references/Section1.m` | テンプレート埋め込みの実 M コード |
+| `references/conan-workbook.md` | **コナン案件の数式版ブック（会計事務所提出シート含む）の構成と計算式** |
+| `scripts/build_conan_workbook.py` | コナン案件ブックの生成スクリプト |
 | `references/conan-diner.md` | 名探偵コナンダイナー案件の情報・費目対応・確認待ち事項 |
 | `references/changelog.md` | 変更履歴 |
 | `scripts/simulate_alloc.py` | 按分ロジックの Python 再現・05 シート突合 |
