@@ -190,11 +190,24 @@ BIG = {'食材原価': '飲食', '飲食資材': '飲食', '飲食資材付随�
        '予約特典原価': '予約', 'レッグス＋HVCフィー': '予約', 'BBV予約フィー': '予約', 'サーバー費': '予約',
        'MG': '共通', 'MG相殺分': '共通', 'BBV固定費': '共通', '版権使用料': '共通', 'ノベルティ原価': '共通', 'デザイン費': '共通',
        'AWS使用料': '共通', '施工装飾費': '共通', 'その他雑費': '共通', '消耗資材原価': 'その他'}
+import re as _re0
+_re_note = _re0.compile(r'開催場所 (カフェ|POPUP|両方)')
 data = []
 for r in src.iter_rows(min_row=4, values_only=True):
     if not (r[5] or r[6]) or not isinstance(r[1], (int, float)): continue
     no, mon, vendor, content, amt, flag, himoku = int(r[1]), r[3], r[5], r[6], r[18], r[15], r[21]
     memo = r[27] if len(r) > 27 else None
+    wnote = str(r[22] or '')
+    # 備考(W)の【按分】行を正とする（ユーザーが仕入データ側で計上方法・開催場所を指定・変更できる。2026-11-30）
+    ov_m = ov_p = None
+    line = next((x for x in wnote.splitlines() if x.startswith('【按分】')), '')
+    if line:
+        for key, mth in (('前払RY', 'RY充当（前払RY）'), ('対象外', '対象外'), ('3カ月按分', '3カ月按分'), ('在庫計上', '在庫計上'),
+                         ('販売数分', '販売数分を計上'), ('一括計上', '一括計上'), ('按分しない', '販管費（全額計上）')):
+            if key in line: ov_m = mth; break
+        mp = _re_note.search(line)
+        if mp: ov_p = mp.group(1)
+    memo = ' / '.join(x for x in (wnote.strip(), str(memo or '').strip()) if x) or None
     mon = dt.date(1899, 12, 30) + dt.timedelta(days=int(mon)) if isinstance(mon, (int, float)) else mon
     if flag == '削除(重複)': big_, mid = '', ''
     elif flag == '販管費': big_, mid = '販管費', himoku
@@ -202,7 +215,7 @@ for r in src.iter_rows(min_row=4, values_only=True):
     else: big_, mid = BIG.get(himoku, ''), himoku
     if int(r[1]) == 42: big_, mid = '飲食', '飲食資材付随原価'   # テイクアウトボトル特殊試験費（2026-11-29 指示）
     if int(r[1]) == 7: big_, mid = '固定資産', '減価償却'   # オーダーライン前払（半額）。固定資産台帳 010 で償却（2026-11-29 指示）
-    data.append((no, mon.replace(day=1), vendor, str(content).replace('\n', ' '), amt, flag, big_, mid, himoku, memo))
+    data.append((no, mon.replace(day=1), vendor, str(content).replace('\n', ' '), amt, flag, big_, mid, himoku, memo, ov_m, ov_p))
 FIRST = 3
 # No → (連動指標, 総数量, 出所メモ)  出所: 【コナンダイナー】MD計画 ver.5.0「【資材】発注一覧」合計（予備含む製造数）
 PREM = ('プレミアム人数', 5000, 'MD計画【資材】発注一覧: プレミアム予約特典 製造数5,000（7種計・予備含む）')
@@ -216,10 +229,12 @@ DEF_IND = {(r[0], r[1]): r[5] for r in master if r[2] == ''}
 for k in range(NROWS):
     r = FIRST + k
     if k < len(data):
-        no, mon, vendor, content, amt, flag, big_, mid, himoku, memo = data[k]
+        no, mon, vendor, content, amt, flag, big_, mid, himoku, memo, ov_m, ov_p = data[k]
         vals = {1: no, 2: mon, 3: vendor, 4: content, 5: amt, 6: flag, 7: big_ or None, 8: mid or None, 26: himoku, 27: memo}
         for c, v in vals.items(): wp.cell(r, c, v)
         if flag == '削除(重複)': wp.cell(r, 11, '対象外')
+        if ov_m: wp.cell(r, 11, ov_m)
+        if ov_p: wp.cell(r, 15, ov_p)
         if no == 7:
             wp.cell(r, 27, (memo + ' / ' if memo else '') + 'オーダーライン（リース資産 010、19,500,000円）の前払い半額。残金は後日請求。費用は固定資産台帳の減価償却で計上するため対象外（2026-11-29）')
     for c in (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 15, 17, 18, 21, 22): wp.cell(r, c).fill = INP
