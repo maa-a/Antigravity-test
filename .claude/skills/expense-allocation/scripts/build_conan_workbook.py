@@ -99,6 +99,7 @@ methods = [  # 計上方法, 計算区分, 説明
     ('一括計上', '一括', '計上月に全額'),
     ('販管費（全額計上）', '一括', '販管費は按分しない。計上月に全額'),
     ('5年按分', '5年', '固定資産・リース（月数は設定シート）'),
+    ('RY実績（仮仕入）', 'RY実績', '版権元販売RYの仮仕入（毎月計上・四半期請求）。06 の販売RY行で計上（前払RYの取崩を差し引いた残り）。請求書行そのものは0'),
     ('販売RY（売上から自動計算）', '対象外', 'RYは販売実績×料率で 06 に自動計上。請求書の行は二重計上しないよう対象外'),
     ('発生時に設定', '未設定', '発生したらマスタの計上方法を決める'),
     ('紐づけ無し', '対象外', '委員会には紐づけない'),
@@ -123,6 +124,8 @@ master = [
     ('飲食', '物流費', '', '一括計上', 'カフェ', '', '飲食関連の材料の発送費'),
     ('予約', '予約特典原価', '', '在庫計上', 'カフェ', '予約者数', 'プレミアム特典は検品後に人数確定。POPUPは予約なし'),
     ('予約', '版権元RY', '', '販売RY（売上から自動計算）', 'カフェ', '', '予約価格×5%×予約数'),
+    ('予約', '版権元販売RY', '', 'RY実績（仮仕入）', 'カフェ', '', '予約ライセンス料の仮仕入（毎月）'),
+    ('飲食', '版権元販売RY', '', 'RY実績（仮仕入）', 'カフェ', '', '飲食物ライセンス料の仮仕入（毎月）'),
     ('予約', '版権元RY', '特典RY', '製造RY型', 'カフェ', '予約者数', '最終納入価格×10%×製造数量'),
     ('予約', 'レッグス＋HVCフィー', '', '発生時に設定', 'カフェ', '', 'レッグスフィー20%はMD在庫のみで対象外。HVCは確認中'),
     ('予約', 'BBV予約フィー', '', '発生時に設定', 'カフェ', '', ''),
@@ -213,9 +216,13 @@ for r in src.iter_rows(min_row=4, values_only=True):
     elif flag == '販管費': big_, mid = '販管費', himoku
     elif himoku == 'その他': big_, mid = 'その他', '釣銭準備金'
     else: big_, mid = BIG.get(himoku, ''), himoku
+    if himoku == '版権元販売RY': big_ = '予約' if '予約' in str(content) else '飲食'   # 仮仕入（2026-12-01）
+    if himoku in ('MG', '版権使用料') and ov_m is None: ov_m = 'RY充当（前払RY）'   # フラグが販管費(開業費)でも前払RYとして扱う（H-21/H-22）※要確認
+    if str(vendor).startswith('株式会社東急レクリエーション'): ov_p = ov_p or 'カフェ'
+    ov_s = dt.date(2026, 12, 1) if ('相殺' in str(content) and '前払費用' in str(content)) else None   # 前払費用は翌月(12月)に計上
     if int(r[1]) == 42: big_, mid = '飲食', '飲食資材付随原価'   # テイクアウトボトル特殊試験費（2026-11-29 指示）
     if int(r[1]) == 7: big_, mid = '固定資産', '減価償却'   # オーダーライン前払（半額）。固定資産台帳 010 で償却（2026-11-29 指示）
-    data.append((no, mon.replace(day=1), vendor, str(content).replace('\n', ' '), amt, flag, big_, mid, himoku, memo, ov_m, ov_p))
+    data.append((no, mon.replace(day=1), vendor, str(content).replace('\n', ' '), amt, flag, big_, mid, himoku, memo, ov_m, ov_p, ov_s))
 FIRST = 3
 # No → (連動指標, 総数量, 出所メモ)  出所: 【コナンダイナー】MD計画 ver.5.0「【資材】発注一覧」合計（予備含む製造数）
 PREM = ('プレミアム人数', 5000, 'MD計画【資材】発注一覧: プレミアム予約特典 製造数5,000（7種計・予備含む）')
@@ -229,11 +236,12 @@ DEF_IND = {(r[0], r[1]): r[5] for r in master if r[2] == ''}
 for k in range(NROWS):
     r = FIRST + k
     if k < len(data):
-        no, mon, vendor, content, amt, flag, big_, mid, himoku, memo, ov_m, ov_p = data[k]
+        no, mon, vendor, content, amt, flag, big_, mid, himoku, memo, ov_m, ov_p, ov_s = data[k]
         vals = {1: no, 2: mon, 3: vendor, 4: content, 5: amt, 6: flag, 7: big_ or None, 8: mid or None, 26: himoku, 27: memo}
         for c, v in vals.items(): wp.cell(r, c, v)
         if flag == '削除(重複)': wp.cell(r, 11, '対象外')
         if ov_m: wp.cell(r, 11, ov_m)
+        if ov_s: wp.cell(r, 17, ov_s)
         if ov_p: wp.cell(r, 15, ov_p)
         if no == 7:
             wp.cell(r, 27, (memo + ' / ' if memo else '') + 'オーダーライン（リース資産 010、19,500,000円）の前払い半額。残金は後日請求。費用は固定資産台帳の減価償却で計上するため対象外（2026-11-29）')
@@ -241,10 +249,10 @@ for k in range(NROWS):
     wp.cell(r, 2).number_format = MON; wp.cell(r, 5).number_format = NUM
     key = f'G{r}&"|"&H{r}&"|"&I{r}'; key0 = f'G{r}&"|"&H{r}&"|"'
     f = {
-        10: f'=IF(H{r}="","",IFERROR(INDEX(M_計上方法,MATCH({key},M_キー,0)),IFERROR(INDEX(M_計上方法,MATCH({key0},M_キー,0)),"マスタ未登録")))',
+        10: f'=IF(H{r}="","",IFERROR(INDEX(M_計上方法,MATCH({key},M_キー,0)),IFERROR(INDEX(M_計上方法,MATCH({key0},M_キー,0)),IF(G{r}="販管費","販管費（全額計上）","マスタ未登録"))))',
         12: f'=IF(K{r}<>"",K{r},J{r})',
         13: f'=IF(OR(E{r}="",L{r}=""),"",IFERROR(INDEX(計算区分一覧,MATCH(L{r},計上方法一覧,0)),"未設定"))',
-        14: f'=IF(H{r}="","",IFERROR(INDEX(M_場所,MATCH({key},M_キー,0)),IFERROR(INDEX(M_場所,MATCH({key0},M_キー,0)),"")))',
+        14: f'=IF(H{r}="","",IFERROR(INDEX(M_場所,MATCH({key},M_キー,0)),IFERROR(INDEX(M_場所,MATCH({key0},M_キー,0)),IF(G{r}="販管費","両方",""))))',
         16: f'=IF(O{r}<>"",O{r},N{r})',
         19: f'=IF(B{r}="","",IF(Q{r}<>"",Q{r},MAX(開業日,B{r})))',
         20: f'=IF(S{r}="","",IF(R{r}<>"",R{r},IF(M{r}="5年",EOMONTH(S{r},償却月数-1),IF(M{r}="3カ月",EOMONTH(S{r},按分月数),""))))',
@@ -342,7 +350,8 @@ for k in range(NROWS):
         q = f'SUMIFS({SR}$D:$D,{SR}$A:$A,{MS},{SR}$C:$C,{P}$U{r})'
         cq = f'SUMIFS({SR}$D:$D,{SR}$A:$A,"<="&{MS},{SR}$C:$C,{P}$U{r})'
         sales = f'IF(N({P}$V{r})<=0,0,IF({cq}>={P}$V{r},{rem},MIN(ROUND({T}*{q}/{P}$V{r},0),{rem})))'
-        once = f'IF(AND(YEAR({P}$B{r})=YEAR({MS}),MONTH({P}$B{r})=MONTH({MS})),{T},0)'
+        OM = f'IF({P}$Q{r}<>"",{P}$Q{r},{P}$B{r})'
+        once = f'IF(AND(YEAR({OM})=YEAR({MS}),MONTH({OM})=MONTH({MS})),{T},0)'
         idx = f'((YEAR({MS})-YEAR({S}))*12+MONTH({MS})-MONTH({S})+1)'
         n = f'((YEAR({E})-YEAR({S}))*12+MONTH({E})-MONTH({S})+1)'
         five = f'IF(OR({idx}<1,{idx}>{n}),0,IF({idx}={n},{rem},ROUND({T}/{n},0)))'
@@ -358,14 +367,20 @@ for j in range(len(MONTHS)):
     cafe = f'SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$B:$B,"カフェ",{SR}$C:$C,"物販売上(税抜)")'
     pop = f'SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$B:$B,"POPUP",{SR}$C:$C,"物販売上(税抜)")'
     c = we.cell(RAT, 8 + j, f'=IF({pop}=0,1,{cafe}/({cafe}+{pop}))'); c.number_format = '0.0%'; c.fill = CALC
-for rr_, label in ((RYF, '飲食RY（カフェ飲食売上(税抜)×飲食RY率）'), (RYR, '予約RY（(予約者数×予約単価＋プレミアム人数×プレミアム単価)×予約RY率）'), (RYT, '販売RY合計（MG・版権使用料の取り崩し基準）')):
+for rr_, label in ((RYF, '飲食RY（仮仕入があれば仮仕入、無ければ カフェ飲食売上(税抜)×飲食RY率）'), (RYR, '予約RY（仮仕入があれば仮仕入、無ければ (予約者数×予約単価＋プレミアム人数×プレミアム単価)×予約RY率）'), (RYT, '販売RY合計（MG・版権使用料の取り崩し基準）')):
     we.cell(rr_, 4, label).font = Font(bold=True)
 for j in range(len(MONTHS)):
     col = L(8 + j)
-    we.cell(RYF, 8 + j, f'=ROUND(SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$B:$B,"カフェ",{SR}$C:$C,"飲食売上(税抜)")*飲食RY率,0)')
-    we.cell(RYR, 8 + j, f'=ROUND((SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$C:$C,"予約者数")*予約単価+SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$C:$C,"プレミアム人数")*プレミアム単価)*予約RY率,0)')
+    kf = f'SUMIFS({P}$E:$E,{P}$M:$M,"RY実績",{P}$G:$G,"飲食",{P}$B:$B,{col}$2)'
+    kr = f'SUMIFS({P}$E:$E,{P}$M:$M,"RY実績",{P}$G:$G,"予約",{P}$B:$B,{col}$2)'
+    pf = f'ROUND(SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$B:$B,"カフェ",{SR}$C:$C,"飲食売上(税抜)")*飲食RY率,0)'
+    pr = f'ROUND((SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$C:$C,"予約者数")*予約単価+SUMIFS({SR}$D:$D,{SR}$A:$A,{col}$2,{SR}$C:$C,"プレミアム人数")*プレミアム単価)*予約RY率,0)'
+    we.cell(RYF, 8 + j, f'=IF({kf}<>0,{kf},{pf})')
+    we.cell(RYR, 8 + j, f'=IF({kr}<>0,{kr},{pr})')
+    we.cell(RYT + 1, 8 + j, f'={pf}+{pr}')
     we.cell(RYT, 8 + j, f'={col}{RYF}+{col}{RYR}')
-    for rr_ in (RYF, RYR, RYT): we.cell(rr_, 8 + j).number_format = NUM; we.cell(rr_, 8 + j).fill = CALC
+    for rr_ in (RYF, RYR, RYT, RYT + 1): we.cell(rr_, 8 + j).number_format = NUM; we.cell(rr_, 8 + j).fill = CALC
+we.cell(RYT + 1, 4, '参考：POS・予約者数からの試算RY（飲食＋予約。仮仕入との比較用）').font = Font(bold=True)
 wb.defined_names['カフェ比率'] = DefinedName('カフェ比率', attr_text=f"'05_月別計上'!$H${RAT}:${L(7 + len(MONTHS))}${RAT}")
 
 # ---------------- 07_固定資産 ----------------
@@ -433,12 +448,32 @@ items = []
 for r in master:
     if (r[0], r[1]) not in items: items.append((r[0], r[1]))
 first_item = row
-items = [x for x in items if x != ('固定資産', '減価償却')]
+items = [x for x in items if x != ('固定資産', '減価償却') and x[1] != '版権元販売RY']
+for d_ in data:   # 仕入データにあってマスタに無い 大分類×中分類（例: 販管費／デザイン費＝開業費）も行を作る
+    if d_[6] and d_[7] and (d_[6], d_[7]) not in items and d_[7] != '版権元販売RY' and d_[6] != '固定資産':
+        pos = max([i for i, x in enumerate(items) if x[0] == d_[6]] or [len(items) - 1]) + 1
+        items.insert(pos, (d_[6], d_[7]))
+ext = []
+for b_ in big:
+    if b_ == '固定資産': continue
+    pos = max(i for i, x in enumerate(items) if x[0] == b_) + 1
+    ext.append((pos, (b_, '（上記以外の中分類）')))
+for pos, it in sorted(ext, reverse=True): items.insert(pos, it)
 for big_, mid in items:
     wa.cell(row, 1, big_); wa.cell(row, 2, mid)
-    wa.cell(row, 3, f'=IFERROR(INDEX(M_計上方法,MATCH(A{row}&"|"&B{row}&"|",M_キー,0)),"")')
-    wa.cell(row, 4, f"=SUMIFS({P}$E:$E,{P}$G:$G,A{row},{P}$H:$H,B{row},{P}$M:$M,\"<>対象外\")").number_format = NUM
+    wa.cell(row, 3, f'=IFERROR(INDEX(M_計上方法,MATCH(A{row}&"|"&B{row}&"|",M_キー,0)),IF(A{row}="販管費","販管費（仕入明細の指定どおり）",""))')
+    wa.cell(row, 4, f"=SUMIFS({P}$E:$E,{P}$G:$G,A{row},{P}$H:$H,B{row},{P}$M:$M,\"<>対象外\",{P}$M:$M,\"<>RY実績\")").number_format = NUM
     wa.cell(row, 5, f'=D{row}-{L(6 + len(MONTHS))}{row}').number_format = NUM
+    if mid == '（上記以外の中分類）':
+        first_b = next(rr for rr in range(first_item, row) if wa.cell(rr, 1).value == big_)
+        wa.cell(row, 3, '仕入明細の追加中分類（自動）')
+        wa.cell(row, 4, f"=SUMIFS({P}$E:$E,{P}$G:$G,A{row},{P}$M:$M,\"<>対象外\",{P}$M:$M,\"<>RY実績\")-SUM(D{first_b}:D{row - 1})").number_format = NUM
+        for j in range(len(MONTHS)):
+            col = L(8 + j)
+            wa.cell(row, 6 + j, f'=SUMIFS({E_}{col}$3:{col}${LAST},{E_}$B$3:$B${LAST},$A{row})-SUM({L(6 + j)}{first_b}:{L(6 + j)}{row - 1})').number_format = NUM
+        wa.cell(row, 6 + len(MONTHS), f'=SUM(F{row}:{L(5 + len(MONTHS))}{row})').number_format = NUM
+        row += 1
+        continue
     for j in range(len(MONTHS)):
         col = L(8 + j)
         wa.cell(row, 6 + j, f'=SUMIFS({E_}{col}$3:{col}${LAST},{E_}$B$3:$B${LAST},$A{row},{E_}$C$3:$C${LAST},$B{row})').number_format = NUM
@@ -449,8 +484,8 @@ ry_rows = []
 MGD = lambda c5: f'SUMIFS({E_}{c5}$3:{c5}${LAST},{E_}$F$3:$F${LAST},"RY充当")'
 EXC = lambda c5: f'({E_}{c5}${RYT}-{MGD(c5)})'
 for big_, label, fml in [
-    ('飲食', '版権元RY（飲食RY・前払RY取崩を超えた分）', lambda c5: f'=IF({E_}{c5}${RYT}=0,0,ROUND({EXC(c5)}*{E_}{c5}${RYF}/{E_}{c5}${RYT},0))'),
-    ('予約', '版権元RY（予約RY・前払RY取崩を超えた分）', None),
+    ('飲食', '版権元販売RY（飲食・仮仕入−前払RY取崩）', lambda c5: f'=IF({E_}{c5}${RYT}=0,0,ROUND({EXC(c5)}*{E_}{c5}${RYF}/{E_}{c5}${RYT},0))'),
+    ('予約', '版権元販売RY（予約・仮仕入−前払RY取崩）', None),
 ]:
     wa.cell(row, 1, big_); wa.cell(row, 2, label); wa.cell(row, 3, '販売RY（売上×料率−前払RY取崩）')
     for j in range(len(MONTHS)):
@@ -481,9 +516,13 @@ for j in range(len(MONTHS)):
     col = L(8 + j); acol = L(6 + j)
     wa.cell(row, 6 + j, f'={acol}{total_row}-SUM({E_}{col}$3:{col}${LAST})-' + '-'.join(f'{acol}{x}' for x in ry_rows) + f'-SUM({F_}{L(FAC + j)}${FA_FIRST}:{L(FAC + j)}${FA_LAST})').number_format = NUM
 row += 1
-wa.cell(row, 1, '参考：販売RY合計（売上×料率）')
+wa.cell(row, 1, '参考：販売RY合計（版権元販売RYの仮仕入。仮仕入の無い月はPOS・予約者数からの試算）')
 for j in range(len(MONTHS)):
     wa.cell(row, 6 + j, f'={E_}{L(8 + j)}${RYT}').number_format = NUM
+row += 1
+wa.cell(row, 1, '参考：POS・予約者数からの試算RY（仮仕入との比較用）')
+for j in range(len(MONTHS)):
+    wa.cell(row, 6 + j, f'={E_}{L(8 + j)}${RYT + 1}').number_format = NUM
 row += 1
 wa.cell(row, 1, '参考：前払RY残高（MG＋版権使用料・月末）＝支払累計−取崩累計')
 for j in range(len(MONTHS)):
