@@ -133,6 +133,7 @@ master = [
     ('共通', 'MG', '', 'RY充当（前払RY）', 'カフェ', '', '版権元製造RY（前払RY）。版権使用料と合算した1つの枠で、毎月の飲食RY＋予約RYの分だけ取り崩す'),
     ('共通', 'MG相殺分', '', '発生時に設定', '両方', '', ''),
     ('共通', 'BBV固定費', '', '発生時に設定', '両方', '', ''),
+    ('共通', '版権元製造RY', '', 'RY充当（前払RY）', 'カフェ', '', '追加の製造RY（MG・RY）。既に按分の始まっている前払RYに加算し、販売に応じて取り崩す'),
     ('共通', '版権使用料', '', 'RY充当（前払RY）', 'カフェ', '', '版権元製造RY（前払RY）。MGと合算した1つの枠で取り崩す'),
     ('共通', 'ノベルティ原価', '', '3カ月按分', '両方', '', '季節・1周年記念など'),
     ('共通', 'デザイン費', '', '3カ月按分', '両方', '', '品目コード按分しない'),
@@ -191,7 +192,7 @@ wp.freeze_panes = 'E3'
 src = openpyxl.load_workbook(SRC, read_only=True, data_only=True)['Sheet1']
 BIG = {'食材原価': '飲食', '飲食資材': '飲食', '飲食資材付随原価': '飲食', 'BBV飲食フィー': '飲食', '物流費': '飲食',
        '予約特典原価': '予約', 'レッグス＋HVCフィー': '予約', 'BBV予約フィー': '予約', 'サーバー費': '予約',
-       'MG': '共通', 'MG相殺分': '共通', 'BBV固定費': '共通', '版権使用料': '共通', 'ノベルティ原価': '共通', 'デザイン費': '共通',
+       'MG': '共通', '版権元製造RY': '共通', 'MG相殺分': '共通', 'BBV固定費': '共通', '版権使用料': '共通', 'ノベルティ原価': '共通', 'デザイン費': '共通',
        'AWS使用料': '共通', '施工装飾費': '共通', 'その他雑費': '共通', '消耗資材原価': 'その他'}
 import re as _re0
 _re_note = _re0.compile(r'開催場所 (カフェ|POPUP|両方)')
@@ -217,7 +218,7 @@ for r in src.iter_rows(min_row=4, values_only=True):
     elif himoku == 'その他': big_, mid = 'その他', '釣銭準備金'
     else: big_, mid = BIG.get(himoku, ''), himoku
     if himoku == '版権元販売RY': big_ = '予約' if '予約' in str(content) else '飲食'   # 仮仕入（2026-12-01）
-    if himoku in ('MG', '版権使用料') and ov_m is None: ov_m = 'RY充当（前払RY）'   # フラグが販管費(開業費)でも前払RYとして扱う（H-21/H-22）※要確認
+    if himoku in ('MG', '版権使用料', '版権元製造RY') and ov_m is None: ov_m = 'RY充当（前払RY）'   # フラグが販管費(開業費)でも前払RYとして扱う（H-21/H-22）※要確認
     if str(vendor).startswith('株式会社東急レクリエーション'): ov_p = ov_p or 'カフェ'
     ov_s = dt.date(2026, 12, 1) if ('相殺' in str(content) and '前払費用' in str(content)) else None   # 前払費用は翌月(12月)に計上
     if int(r[1]) == 42: big_, mid = '飲食', '飲食資材付随原価'   # テイクアウトボトル特殊試験費（2026-11-29 指示）
@@ -349,7 +350,10 @@ for k in range(NROWS):
         three = f'IF({d}<=0,0,IF({rd}<={d},{rem},MIN(ROUNDUP({rem}/{rd},0)*{d},{rem})))'
         q = f'SUMIFS({SR}$D:$D,{SR}$A:$A,{MS},{SR}$C:$C,{P}$U{r})'
         cq = f'SUMIFS({SR}$D:$D,{SR}$A:$A,"<="&{MS},{SR}$C:$C,{P}$U{r})'
-        sales = f'IF(N({P}$V{r})<=0,0,IF({cq}>={P}$V{r},{rem},MIN(ROUND({T}*{q}/{P}$V{r},0),{rem})))'
+        cqb = f'SUMIFS({SR}$D:$D,{SR}$A:$A,"<"&{MS},{SR}$C:$C,{P}$U{r})'   # 前月までの累計数量
+        started = f'{MS}>=DATE(YEAR({S}),MONTH({S}),1)'
+        # 残額 × 当月数量 ÷ 残数量（総数量−前月までの累計）。追加発注は既存の按分に加算され、残りの数量で按分される（2026-12-01）
+        sales = f'IF(OR(N({P}$V{r})<=0,NOT({started})),0,IF({cq}>={P}$V{r},{rem},MIN(ROUND({rem}*{q}/({P}$V{r}-{cqb}),0),{rem})))'
         OM = f'IF({P}$Q{r}<>"",{P}$Q{r},{P}$B{r})'
         once = f'IF(AND(YEAR({OM})=YEAR({MS}),MONTH({OM})=MONTH({MS})),{T},0)'
         idx = f'((YEAR({MS})-YEAR({S}))*12+MONTH({MS})-MONTH({S})+1)'
