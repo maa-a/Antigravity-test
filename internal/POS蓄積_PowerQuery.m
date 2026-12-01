@@ -10,6 +10,8 @@ let
     Delimiter = GetSetting("区切り文字"),
     EventKey = GetSetting("催事ファイル名キーワード"),
     ImportAll = GetSetting("取込対象") = "すべて",
+    CheckKeys = List.Select(List.Transform(Text.Split(GetSetting("照合用ファイル名キーワード"), ","), Text.Trim), each _ <> ""),
+    IsCheck = (n as text) as logical => List.AnyTrue(List.Transform(CheckKeys, (k) => Text.Contains(n, k))),
     T = (x) as text => if x = null then "" else Text.Trim(Text.From(x)),
     NormRate = (x) as nullable text =>
         let
@@ -48,12 +50,13 @@ let
         each let d = DigitRuns([Name]) in if List.Count(d) >= 1 then ToDate(d{0}) else null, type nullable date),
     Files2 = Table.AddColumn(Files1, "期間終了",
         each let d = DigitRuns([Name]) in if List.Count(d) >= 2 then ToDate(d{1}) else [期間開始], type nullable date),
-    // 複数日の期間のファイル（週次など）は照合用。取り込まない（「週次照合」クエリで使う）
-    Files = if ImportAll then Files2 else Table.SelectRows(Files2, each
+    // 複数日の期間のファイル（週次など）と、照合用キーワードのファイル（店舗＋POPUPの合算など）は取り込まない（「週次照合」クエリで使う）
+    Files3 = Table.SelectRows(Files2, each not IsCheck([Name])),
+    Files = if ImportAll then Files3 else Table.SelectRows(Files3, each
         not ([期間開始] <> null and [期間終了] <> null and [期間終了] > [期間開始])),
     // 期間が重なるファイル（同じ日の二重取込）を検出。店舗と催事は別々に判定
     Periods = Table.Buffer(Table.SelectColumns(Files, {"Name", "期間開始", "期間終了"})),
-    IsEvent = (n as text) as logical => EventKey <> "" and Text.Contains(n, EventKey),
+    IsEvent = (n as text) as logical => EventKey <> "" and Text.Contains(n, EventKey) and not IsCheck(n),
     Overlap = (n as text, s as nullable date, e as nullable date) as logical =>
         if s = null or e = null then false
         else List.AnyTrue(List.Transform(Table.ToRecords(Periods), (p) =>
