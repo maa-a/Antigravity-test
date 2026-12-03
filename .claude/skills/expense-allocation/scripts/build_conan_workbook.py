@@ -224,7 +224,7 @@ for r in src.iter_rows(min_row=4, values_only=True):
     if flag == '削除(重複)': big_, mid = '', ''
     elif flag == '販管費' and himoku in ('デザイン費', 'ノベルティ原価', '版権使用料', 'MG', '版権元製造RY', '消耗資材原価'):
         big_, mid = BIG.get(himoku, '共通'), himoku   # 原価の費目は販管費フラグでも原価として扱う（2026-12-03 ユーザー指示）
-    elif flag == '販管費': big_, mid = '販管費', himoku
+    elif flag == '販管費': big_, mid = '販管費', ('雑費' if himoku == 'その他雑費' else himoku)   # 販管費のその他雑費は雑費に集約（2026-12-03）
     elif himoku == 'その他': big_, mid = 'その他', '釣銭準備金'
     else: big_, mid = BIG.get(himoku, ''), himoku
     if himoku == '版権元販売RY': big_ = '予約' if '予約' in str(content) else '飲食'   # 仮仕入（2026-12-01）
