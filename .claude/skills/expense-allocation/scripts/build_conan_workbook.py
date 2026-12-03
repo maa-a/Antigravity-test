@@ -218,7 +218,8 @@ for r in src.iter_rows(min_row=4, values_only=True):
     elif himoku == 'その他': big_, mid = 'その他', '釣銭準備金'
     else: big_, mid = BIG.get(himoku, ''), himoku
     if himoku == '版権元販売RY': big_ = '予約' if '予約' in str(content) else '飲食'   # 仮仕入（2026-12-01）
-    if himoku in ('MG', '版権使用料', '版権元製造RY') and ov_m is None: ov_m = 'RY充当（前払RY）'   # フラグが販管費(開業費)でも前払RYとして扱う（H-21/H-22）※要確認
+    if himoku in ('MG', '版権使用料', '版権元製造RY'):
+        ov_m = ov_m or 'RY充当（前払RY）'; ov_p = ov_p or 'カフェ'   # 前払RYはカフェの販売に連動   # フラグが販管費(開業費)でも前払RYとして扱う（H-21/H-22）※要確認
     if str(vendor).startswith('株式会社東急レクリエーション'): ov_p = ov_p or 'カフェ'
     ov_s = dt.date(2026, 12, 1) if ('相殺' in str(content) and '前払費用' in str(content)) else None   # 前払費用は翌月(12月)に計上
     if int(r[1]) == 42: big_, mid = '飲食', '飲食資材付随原価'   # テイクアウトボトル特殊試験費（2026-11-29 指示）
@@ -310,7 +311,7 @@ for place, path in (('カフェ', POS_CAFE), ('POPUP', POS_POP)):
         rr += 1
 for c, val in enumerate([nov, 'カフェ', '予約者数', 2588, '売上進捗表 日別売上 11/19〜11/30 予約者数（予約済み）'], 1): wsr.cell(rr, c, val)
 rr += 1
-for c, val in enumerate([nov, 'カフェ', 'プレミアム人数', None, '検品後に入力'], 1): wsr.cell(rr, c, val)
+for c, val in enumerate([nov, 'カフェ', 'プレミアム人数', 698, 'プレミアム特典 出数 11/19〜11/30（予約サイト集計「121算出データ」、12/1受領）'], 1): wsr.cell(rr, c, val)
 rr += 1
 for r in range(3, 403):
     wsr.cell(r, 1).number_format = MON; wsr.cell(r, 4).number_format = NUM
