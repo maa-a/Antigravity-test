@@ -222,6 +222,8 @@ for r in src.iter_rows(min_row=4, values_only=True):
     memo = ' / '.join(x for x in (wnote.strip(), str(memo or '').strip()) if x) or None
     mon = dt.date(1899, 12, 30) + dt.timedelta(days=int(mon)) if isinstance(mon, (int, float)) else mon
     if flag == '削除(重複)': big_, mid = '', ''
+    elif flag == '販管費' and himoku in ('デザイン費', 'ノベルティ原価', '版権使用料', 'MG', '版権元製造RY', '消耗資材原価'):
+        big_, mid = BIG.get(himoku, '共通'), himoku   # 原価の費目は販管費フラグでも原価として扱う（2026-12-03 ユーザー指示）
     elif flag == '販管費': big_, mid = '販管費', himoku
     elif himoku == 'その他': big_, mid = 'その他', '釣銭準備金'
     else: big_, mid = BIG.get(himoku, ''), himoku
@@ -240,6 +242,11 @@ for r in src.iter_rows(min_row=4, values_only=True):
     # 食材原価（販売数分を計上）も在庫計上と同じく販売期間按分（2026-12-03 変更。以前は計上月に全額）
     if 'ﾃｲｸｱｳﾄﾎﾞﾄﾙ特殊試験' in c_: big_, mid = '飲食', '飲食資材付随原価'   # テイクアウトボトル特殊試験費（2026-11-29 指示）
     if fa_note: memo = ' / '.join(x for x in (memo, fa_note) if x)
+    if big_ == '販管費' and ov_m not in ('対象外',):   # 販管費は按分せず計上月に全額（消耗品費の3カ月按分指定も一括に。2026-12-03）
+        ov_m = '販管費（全額計上）'
+    if flag == '販管費' and big_ not in ('販管費', '固定資産', ''):
+        memo = ' / '.join(x for x in (memo, '仕入データのフラグは販管費だが費目が原価のため原価（' + big_ + '）として按分') if x)
+        if ov_m == '販管費（全額計上）': ov_m = None
     data.append((no, mon.replace(day=1), vendor, str(content).replace('\n', ' '), amt, flag, big_, mid, himoku, memo, ov_m, ov_p, ov_s))
 FIRST = 3
 # No → (連動指標, 総数量, 出所メモ)  出所: 【コナンダイナー】MD計画 ver.5.0「【資材】発注一覧」合計（予備含む製造数）
