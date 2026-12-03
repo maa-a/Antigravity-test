@@ -596,11 +596,20 @@ wa.freeze_panes = 'F6'
 
 # ---------------- 08_会計事務所提出① / 09_会計事務所提出② ----------------
 W_ = "'06_全データ'!"
-NC = len(MONTHS) + 1   # 月数＋合計列
+# 会計事務所提出用は 計上開始月（開業月 2026年11月）から表示。7〜10月（開業前）の発生分は11月に含める（2026-12-03）
+K0 = MONTHS.index(dt.date(2026, 11, 1))
+AM = MONTHS[K0:]
+NC = len(AM) + 1   # 月数＋合計列
 def hdr_row(ws, row, titles):
     for i, t in enumerate(titles, 1):
         c = ws.cell(row, i, t); c.fill = HDR; c.font = HFONT
-    mcols(ws, row)
+    for j, mth in enumerate(AM):
+        c = ws.cell(row, 6 + j, mth); c.fill = HDR; c.font = HFONT; c.number_format = MON
+    c = ws.cell(row, 6 + len(AM), '合計'); c.fill = HDR; c.font = HFONT
+    ws.cell(row - 1, 6, '※2026年11月 = 開業前（7〜10月）発生分＋11月分').font = Font(color='C00000')
+def mref(src, j, flow=True):   # ①の月列 j → 06 の列（11月列は 7〜11月の合計）
+    if j == 0 and flow: return f'=SUM({W_}{L(6)}{src}:{L(6 + K0)}{src})'
+    return f'={W_}{L(6 + K0 + j)}{src}'
 def setup(ws, title, note):
     ws['A1'] = title; ws['A1'].font = Font(bold=True, size=14)
     ws['A2'] = note
@@ -611,10 +620,11 @@ def ref(ws, r, src, cols_ae=True):
     for c in (range(1, 6) if cols_ae else ()):
         ws.cell(r, c, f'=IF({W_}{L(c)}{src}="","",{W_}{L(c)}{src})')
         if c in (4, 5): ws.cell(r, c).number_format = NUM
-    for j in range(NC): ws.cell(r, 6 + j, f'={W_}{L(6 + j)}{src}').number_format = NUM
+    for j in range(len(AM)): ws.cell(r, 6 + j, mref(src, j)).number_format = NUM
+    ws.cell(r, 6 + len(AM), f'=SUM({L(6)}{r}:{L(5 + len(AM))}{r})').number_format = NUM
 w1 = wb.create_sheet('08_会計事務所提出①')
 setup(w1, '名探偵コナンダイナー 費用計上一覧（会計事務所提出用①：固定資産・リースを除く）',
-      '06_全データ から固定資産（減価償却）・リース資産を除いた費用項目ごとの月別計上額。06 に連動して自動で変わります。単位：円（税抜）')
+      '06_全データ から固定資産（減価償却）・リース資産を除いた費用項目ごとの月別計上額。計上開始月（2026年11月）から表示し、開業前の7〜10月に発生した分は11月に含める。06 に連動して自動で変わります。単位：円（税抜）')
 r1 = 4
 w1.cell(r1, 1, '【1】費用項目別（全開催場所の合計・固定資産・リースを除く）').font = Font(bold=True); r1 += 1
 hdr_row(w1, r1, ['大分類', '中分類', '計上方法', '発生額（税抜）', '未計上残高']); r1 += 1
@@ -629,7 +639,7 @@ for c in [4, 5] + list(range(6, 6 + NC)):
 f1_total = r1; r1 += 1
 for src in ref_rows:
     w1.cell(r1, 1, f'={W_}A{src}')
-    for j in range(len(MONTHS)): w1.cell(r1, 6 + j, f'={W_}{L(6 + j)}{src}').number_format = NUM
+    for j in range(len(AM)): w1.cell(r1, 6 + j, mref(src, j, flow=(src != ref_rows[-1]))).number_format = NUM   # 最後の行（前払RY残高）は残高なので合算しない
     r1 += 1
 r1 += 1
 w1.cell(r1, 1, '【2】開催場所別（固定資産・リースを除く。「両方」は 05_月別計上 のカフェ比率で配分 ※比率は仮）').font = Font(bold=True); r1 += 1
@@ -654,7 +664,7 @@ for j in range(NC): w1.cell(r1, 6 + j, f'={L(6 + j)}{f1_total}-{L(6 + j)}{r1 - 1
 w2 = wb.create_sheet('09_会計事務所提出②')
 O1 = "'08_会計事務所提出①'!"
 setup(w2, '名探偵コナンダイナー 費用計上一覧（会計事務所提出用②：合計値のみ）',
-      '08_会計事務所提出① の合計値（【1】大分類別・【2】開催場所別）。固定資産・リースを除く。単位：円（税抜）')
+      '08_会計事務所提出① の合計値（【1】大分類別・【2】開催場所別）。固定資産・リースを除く。2026年11月は開業前（7〜10月）発生分を含む。単位：円（税抜）')
 r2 = 4
 w2.cell(r2, 1, '【1】大分類別 合計').font = Font(bold=True); r2 += 1
 hdr_row(w2, r2, ['大分類', '', '', '発生額（税抜）', '未計上残高']); r2 += 1
