@@ -10,7 +10,9 @@
   03_仕入明細     原資（仕入データ）。大分類/中分類はプルダウン、計上方法・期間は自動（上書き列あり）
   04_販売実績     月×開催場所×指標の実績（POS・予約者数など）
   05_月別計上     仕入明細1行ごとの月別計上額（計算エンジン）
-  06_会計事務所提出 費用項目ごと・開催場所ごとの月別計上額一覧（自動集計）
+  06_全データ      費用項目ごと・開催場所ごとの月別計上額一覧（固定資産・リース含む全データ、自動集計）
+  08_会計事務所提出①  06 から固定資産・リースを除いた一覧（合計付き）
+  09_会計事務所提出②  08 の合計値のみ（【1】大分類別・【2】開催場所別）
 ルールは references/rules.md の H章・I章に従う。ロジックを変えたらこのスクリプトと rules.md を同時に更新する。
 """
 import sys, csv, datetime as dt
@@ -81,7 +83,7 @@ for i, t in enumerate([
     '① 03_仕入明細 に仕入（原資）を入力。大分類→中分類をプルダウンで選ぶと計上方法・按分期間が自動で入る',
     '② 計上方法や期間を変えたいときは「上書き」列に入力（例：追加発注を既存の期間に含める、期間変更）',
     '③ 04_販売実績 に毎月の POS（カフェ・POPUP別）と予約者数・プレミアム人数（検品後）を入力',
-    '④ 05_月別計上 と 06_会計事務所提出 は数式で自動計算（入力不要）',
+    '④ 05_月別計上・06_全データ・08/09_会計事務所提出 は数式で自動計算（入力不要）',
     '⑤ 休業日・開業日・料率は このシートで変更すると全体に反映',
     '黄色セル＝入力、緑セル＝自動計算',
 ], 4):
@@ -222,6 +224,8 @@ for r in src.iter_rows(min_row=4, values_only=True):
         ov_m = ov_m or 'RY充当（前払RY）'; ov_p = ov_p or 'カフェ'   # 前払RYはカフェの販売に連動   # フラグが販管費(開業費)でも前払RYとして扱う（H-21/H-22）※要確認
     if str(vendor).startswith('株式会社東急レクリエーション'): ov_p = ov_p or 'カフェ'
     ov_s = dt.date(2026, 12, 1) if ('相殺' in str(content) and '前払費用' in str(content)) else None   # 前払費用は翌月(12月)に計上
+    if int(r[1]) in (24, 136):   # 固定資産台帳(12/2版) 017 デジタル会員証・018 FRP制作費 で償却 → 二重計上しないよう対象外（2026-12-03）
+        ov_m = '対象外'
     if int(r[1]) == 42: big_, mid = '飲食', '飲食資材付随原価'   # テイクアウトボトル特殊試験費（2026-11-29 指示）
     if int(r[1]) == 7: big_, mid = '固定資産', '減価償却'   # オーダーライン前払（半額）。固定資産台帳 010 で償却（2026-11-29 指示）
     data.append((no, mon.replace(day=1), vendor, str(content).replace('\n', ' '), amt, flag, big_, mid, himoku, memo, ov_m, ov_p, ov_s))
@@ -433,9 +437,9 @@ for a in assets:
     if a[2] not in FA_KAMOKU: FA_KAMOKU.append(a[2])
 F_ = "'07_固定資産'!"
 
-# ---------------- 06_会計事務所提出 ----------------
-wa = wb.create_sheet('06_会計事務所提出')
-wa['A1'] = '名探偵コナンダイナー 費用計上一覧（会計事務所提出用）'; wa['A1'].font = Font(bold=True, size=14)
+# ---------------- 06_全データ ----------------
+wa = wb.create_sheet('06_全データ')
+wa['A1'] = '名探偵コナンダイナー 費用計上一覧（全データ：固定資産・リース含む）'; wa['A1'].font = Font(bold=True, size=14)
 wa['A2'] = '費用項目ごとの月別計上額（按分・全額計上）。仕入明細・販売実績・設定の変更（開催期間・同時開催・追加発注）に連動して自動で変わります。単位：円（税抜）'
 E_ = "'05_月別計上'!"
 def mcols(ws, row, first=6):
@@ -517,20 +521,21 @@ wa.cell(row, 5, f'=SUM(E{first_item}:E{last_item})').number_format = NUM
 for j in range(len(MONTHS) + 1):
     col = L(6 + j); c = wa.cell(row, 6 + j, f'=SUM({col}{first_item}:{col}{last_item})'); c.number_format = NUM; c.font = Font(bold=True)
 total_row = row; row += 1
+ref_rows = []
 wa.cell(row, 1, '検算（05_月別計上の合計＋販売RY＋固定資産 との差 = 0 ならOK）')
 for j in range(len(MONTHS)):
     col = L(8 + j); acol = L(6 + j)
     wa.cell(row, 6 + j, f'={acol}{total_row}-SUM({E_}{col}$3:{col}${LAST})-' + '-'.join(f'{acol}{x}' for x in ry_rows) + f'-SUM({F_}{L(FAC + j)}${FA_FIRST}:{L(FAC + j)}${FA_LAST})').number_format = NUM
 row += 1
-wa.cell(row, 1, '参考：販売RY合計（POS・予約者数×料率。前払RY＝MG＋版権使用料の取崩基準）')
+ref_rows.append(row); wa.cell(row, 1, '参考：販売RY合計（POS・予約者数×料率。前払RY＝MG＋版権使用料の取崩基準）')
 for j in range(len(MONTHS)):
     wa.cell(row, 6 + j, f'={E_}{L(8 + j)}${RYT}').number_format = NUM
 row += 1
-wa.cell(row, 1, '参考：仮仕入（版権元販売RY）合計（前払RYから取り崩さず計上月に全額）')
+ref_rows.append(row); wa.cell(row, 1, '参考：仮仕入（版権元販売RY）合計（前払RYから取り崩さず計上月に全額）')
 for j in range(len(MONTHS)):
     wa.cell(row, 6 + j, f'={E_}{L(8 + j)}${RYT + 1}').number_format = NUM
 row += 1
-wa.cell(row, 1, '参考：前払RY残高（MG＋版権使用料・月末）＝支払累計−取崩累計')
+ref_rows.append(row); wa.cell(row, 1, '参考：前払RY残高（MG＋版権使用料・月末）＝支払累計−取崩累計')
 for j in range(len(MONTHS)):
     col = L(8 + j); acol = L(6 + j)
     paid = f"SUMIFS({P}$E:$E,{P}$M:$M,\"RY充当\",{P}$B:$B,\"<=\"&EOMONTH({acol}$5,0))"
@@ -542,8 +547,11 @@ wa.cell(row, 1, '【2】開催場所別（「両方」は 05_月別計上 のカ
 for i, t in enumerate(['開催場所', '大分類', '', '', ''], 1):
     c = wa.cell(row, i, t); c.fill = HDR; c.font = HFONT
 mcols(wa, row); row += 1
+place_info = []
+place_hdr = row - 1
 for place in ('カフェ', 'POPUP'):
     start = row
+    fa_prow = None
     for big_ in big:
         wa.cell(row, 1, place); wa.cell(row, 2, big_)
         for j in range(len(MONTHS)):
@@ -564,19 +572,110 @@ for place in ('カフェ', 'POPUP'):
                 wa.cell(row, 6 + j, f'={L(6 + j)}{rr_}').number_format = NUM
             row += 1
     if fa_rows:   # 固定資産（開催場所列で振り分け。現状はすべてカフェ）
+        fa_prow = row
         wa.cell(row, 1, place); wa.cell(row, 2, '固定資産 減価償却')
         for j in range(len(MONTHS)):
             wa.cell(row, 6 + j, f'=SUMIFS({F_}{L(FAC + j)}${FA_FIRST}:{L(FAC + j)}${FA_LAST},{F_}$K${FA_FIRST}:$K${FA_LAST},"{place}")').number_format = NUM
         wa.cell(row, 6 + len(MONTHS), f'=SUM(F{row}:{L(5 + len(MONTHS))}{row})').number_format = NUM
         row += 1
+    place_info.append((place, start, fa_prow, row))
     wa.cell(row, 1, f'{place} 計').font = Font(bold=True)
     for j in range(len(MONTHS) + 1):
         col = L(6 + j); c = wa.cell(row, 6 + j, f'=SUM({col}{start}:{col}{row - 1})'); c.number_format = NUM; c.font = Font(bold=True)
     row += 1
 wa.freeze_panes = 'F6'
+
+# ---------------- 08_会計事務所提出① / 09_会計事務所提出② ----------------
+W_ = "'06_全データ'!"
+NC = len(MONTHS) + 1   # 月数＋合計列
+def hdr_row(ws, row, titles):
+    for i, t in enumerate(titles, 1):
+        c = ws.cell(row, i, t); c.fill = HDR; c.font = HFONT
+    mcols(ws, row)
+def setup(ws, title, note):
+    ws['A1'] = title; ws['A1'].font = Font(bold=True, size=14)
+    ws['A2'] = note
+    for w, col in zip([10, 30, 22, 14, 14], 'ABCDE'): ws.column_dimensions[col].width = w
+    for j in range(NC): ws.column_dimensions[L(6 + j)].width = 12
+    ws.freeze_panes = 'F6'
+def ref(ws, r, src, cols_ae=True):
+    for c in (range(1, 6) if cols_ae else ()):
+        ws.cell(r, c, f'=IF({W_}{L(c)}{src}="","",{W_}{L(c)}{src})')
+        if c in (4, 5): ws.cell(r, c).number_format = NUM
+    for j in range(NC): ws.cell(r, 6 + j, f'={W_}{L(6 + j)}{src}').number_format = NUM
+w1 = wb.create_sheet('08_会計事務所提出①')
+setup(w1, '名探偵コナンダイナー 費用計上一覧（会計事務所提出用①：固定資産・リースを除く）',
+      '06_全データ から固定資産（減価償却）・リース資産を除いた費用項目ごとの月別計上額。06 に連動して自動で変わります。単位：円（税抜）')
+r1 = 4
+w1.cell(r1, 1, '【1】費用項目別（全開催場所の合計・固定資産・リースを除く）').font = Font(bold=True); r1 += 1
+hdr_row(w1, r1, ['大分類', '中分類', '計上方法', '発生額（税抜）', '未計上残高']); r1 += 1
+f1_first = r1
+for src in range(first_item, last_item + 1):
+    if src in fa_rows: continue
+    ref(w1, r1, src); r1 += 1
+f1_last = r1 - 1
+w1.cell(r1, 1, '合計').font = Font(bold=True)
+for c in [4, 5] + list(range(6, 6 + NC)):
+    cc = w1.cell(r1, c, f'=SUM({L(c)}{f1_first}:{L(c)}{f1_last})'); cc.number_format = NUM; cc.font = Font(bold=True)
+f1_total = r1; r1 += 1
+for src in ref_rows:
+    w1.cell(r1, 1, f'={W_}A{src}')
+    for j in range(len(MONTHS)): w1.cell(r1, 6 + j, f'={W_}{L(6 + j)}{src}').number_format = NUM
+    r1 += 1
+r1 += 1
+w1.cell(r1, 1, '【2】開催場所別（固定資産・リースを除く。「両方」は 05_月別計上 のカフェ比率で配分 ※比率は仮）').font = Font(bold=True); r1 += 1
+hdr_row(w1, r1, ['開催場所', '大分類', '', '', '']); r1 += 1
+p1_tot = {}
+for place, st, fa_prow, ptot in place_info:
+    s1 = r1
+    for src in range(st, ptot):
+        if src == fa_prow: continue
+        ref(w1, r1, src); r1 += 1
+    w1.cell(r1, 1, f'{place} 計').font = Font(bold=True)
+    for j in range(NC):
+        cc = w1.cell(r1, 6 + j, f'=SUM({L(6 + j)}{s1}:{L(6 + j)}{r1 - 1})'); cc.number_format = NUM; cc.font = Font(bold=True)
+    p1_tot[place] = r1; r1 += 1
+w1.cell(r1, 1, '開催場所 合計').font = Font(bold=True)
+for j in range(NC):
+    cc = w1.cell(r1, 6 + j, '=' + '+'.join(f'{L(6 + j)}{x}' for x in p1_tot.values())); cc.number_format = NUM; cc.font = Font(bold=True)
+r1 += 1
+w1.cell(r1, 1, '検算（【1】合計 − 【2】開催場所合計 = 0 ならOK）')
+for j in range(NC): w1.cell(r1, 6 + j, f'={L(6 + j)}{f1_total}-{L(6 + j)}{r1 - 1}').number_format = NUM
+
+w2 = wb.create_sheet('09_会計事務所提出②')
+O1 = "'08_会計事務所提出①'!"
+setup(w2, '名探偵コナンダイナー 費用計上一覧（会計事務所提出用②：合計値のみ）',
+      '08_会計事務所提出① の合計値（【1】大分類別・【2】開催場所別）。固定資産・リースを除く。単位：円（税抜）')
+r2 = 4
+w2.cell(r2, 1, '【1】大分類別 合計').font = Font(bold=True); r2 += 1
+hdr_row(w2, r2, ['大分類', '', '', '発生額（税抜）', '未計上残高']); r2 += 1
+s2 = r2
+for b_ in [x for x in big if x != '固定資産']:
+    w2.cell(r2, 1, b_)
+    for c in [4, 5] + list(range(6, 6 + NC)):
+        rng = f'{O1}{L(c)}${f1_first}:{L(c)}${f1_last}'
+        w2.cell(r2, c, f'=SUMIFS({rng},{O1}$A${f1_first}:$A${f1_last},$A{r2})').number_format = NUM
+    r2 += 1
+w2.cell(r2, 1, '合計').font = Font(bold=True)
+for c in [4, 5] + list(range(6, 6 + NC)):
+    cc = w2.cell(r2, c, f'=SUM({L(c)}{s2}:{L(c)}{r2 - 1})'); cc.number_format = NUM; cc.font = Font(bold=True)
+t2 = r2; r2 += 1
+w2.cell(r2, 1, '検算（08①の合計との差 = 0 ならOK）')
+for c in [4, 5] + list(range(6, 6 + NC)): w2.cell(r2, c, f'={L(c)}{t2}-{O1}{L(c)}{f1_total}').number_format = NUM
+r2 += 2
+w2.cell(r2, 1, '【2】開催場所別 合計').font = Font(bold=True); r2 += 1
+hdr_row(w2, r2, ['開催場所', '', '', '', '']); r2 += 1
+s2b = r2
+for place, row_ in p1_tot.items():
+    w2.cell(r2, 1, place)
+    for j in range(NC): w2.cell(r2, 6 + j, f'={O1}{L(6 + j)}{row_}').number_format = NUM
+    r2 += 1
+w2.cell(r2, 1, '合計').font = Font(bold=True)
+for j in range(NC):
+    cc = w2.cell(r2, 6 + j, f'=SUM({L(6 + j)}{s2b}:{L(6 + j)}{r2 - 1})'); cc.number_format = NUM; cc.font = Font(bold=True)
 wa.cell(row + 1, 1, '注記：販管費は按分せず計上月に全額。3カ月按分は 初月日割り（休業日除く）＋翌月から3か月を各月の暦日数で取り崩し（最終月で端数調整）。'
                      '在庫計上・販売数分・製造RY型は 03_仕入明細 の連動指標・総数量 と 04_販売実績 から計算。対象外・重複削除は計上しない。')
-wb.move_sheet('07_固定資産', offset=len(wb.sheetnames))
+wb._sheets = [x for x in wb._sheets if x.title not in ('07_固定資産', '08_会計事務所提出①', '09_会計事務所提出②')] + [wb['07_固定資産'], wb['08_会計事務所提出①'], wb['09_会計事務所提出②']]
 wb.calculation.fullCalcOnLoad = True
 wb.save(OUT)
 print('saved', OUT, 'rows', len(data))
