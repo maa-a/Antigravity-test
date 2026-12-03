@@ -224,20 +224,31 @@ for r in src.iter_rows(min_row=4, values_only=True):
         ov_m = ov_m or 'RY充当（前払RY）'; ov_p = ov_p or 'カフェ'   # 前払RYはカフェの販売に連動   # フラグが販管費(開業費)でも前払RYとして扱う（H-21/H-22）※要確認
     if str(vendor).startswith('株式会社東急レクリエーション'): ov_p = ov_p or 'カフェ'
     ov_s = dt.date(2026, 12, 1) if ('相殺' in str(content) and '前払費用' in str(content)) else None   # 前払費用は翌月(12月)に計上
-    if int(r[1]) in (24, 136):   # 固定資産台帳(12/2版) 017 デジタル会員証・018 FRP制作費 で償却 → 二重計上しないよう対象外（2026-12-03）
-        ov_m = '対象外'
-    if int(r[1]) == 42: big_, mid = '飲食', '飲食資材付随原価'   # テイクアウトボトル特殊試験費（2026-11-29 指示）
-    if int(r[1]) == 7: big_, mid = '固定資産', '減価償却'   # オーダーライン前払（半額）。固定資産台帳 010 で償却（2026-11-29 指示）
+    # ※仕入データの No は振り直されることがあるため、行の特定は No ではなく内容で行う（2026-12-03）
+    c_ = str(content)
+    fa_note = None
+    if 'デジタルスタンプカード' in c_ or 'FRP制作' in c_:   # 固定資産台帳(12/2版) 017 デジタル会員証・018 FRP制作費 で償却 → 対象外
+        ov_m = '対象外'; fa_note = '固定資産台帳（12/2版）で償却するため按分対象外'
+    if flag == 'その他' and ('固定資産' in wnote or 'レーン関連費用' in c_):   # 固定資産の取得代金（台帳の減価償却で計上）
+        big_, mid = '固定資産', '減価償却'; ov_m = '対象外'; fa_note = '固定資産の取得代金。費用は固定資産台帳の減価償却で計上するため按分対象外'
+    if himoku == '食材原価' and ov_m is None:   # 月次の食材費（TGO 概算→翌月中旬確定）は計上月に全額＝その月に売れた分の原価（2026-12-03）※要確認
+        ov_m = '一括計上'
+    if 'ﾃｲｸｱｳﾄﾎﾞﾄﾙ特殊試験' in c_: big_, mid = '飲食', '飲食資材付随原価'   # テイクアウトボトル特殊試験費（2026-11-29 指示）
+    if fa_note: memo = ' / '.join(x for x in (memo, fa_note) if x)
     data.append((no, mon.replace(day=1), vendor, str(content).replace('\n', ' '), amt, flag, big_, mid, himoku, memo, ov_m, ov_p, ov_s))
 FIRST = 3
 # No → (連動指標, 総数量, 出所メモ)  出所: 【コナンダイナー】MD計画 ver.5.0「【資材】発注一覧」合計（予備含む製造数）
 PREM = ('プレミアム人数', 5000, 'MD計画【資材】発注一覧: プレミアム予約特典 製造数5,000（7種計・予備含む）')
 NORM = ('予約者数', 40005, 'MD計画【資材】発注一覧: 通常予約特典 カード付き招待状 製造数40,005（予備含む）')
 NAZO = ('謎解き配布数', 15000, 'MD計画【資材】発注一覧: 謎解きクリア特典202612 ステッカー 製造数15,000')
-QTY = {25: PREM, 26: PREM, 27: PREM, 28: PREM, 29: NORM, 30: NORM, 33: PREM, 34: PREM, 39: NAZO, 40: NAZO,
-       45: PREM, 46: PREM, 48: PREM, 83: PREM,
-       84: ('予約者数', 45005, '予約特典全般の生産管理費 → 通常40,005＋プレミアム5,000 の製造数合計で按分（2026-11-29 指示）'),
-       85: PREM, 97: PREM, 101: PREM, 102: PREM, 103: PREM, 104: PREM, 105: PREM, 106: PREM}
+ALLT = ('予約者数', 45005, '予約特典全般の生産管理費 → 通常40,005＋プレミアム5,000 の製造数合計で按分（2026-11-29 指示）')
+def qty_for(d):   # 予約特典原価の行を内容で判定（No は使わない）
+    if d[7] != '予約特典原価': return None
+    c_ = d[3]
+    if '謎解' in c_: return NAZO
+    if '通常予約特典' in c_: return NORM
+    if '生産管理費' in c_: return ALLT
+    return PREM
 DEF_IND = {(r[0], r[1]): r[5] for r in master if r[2] == ''}
 for k in range(NROWS):
     r = FIRST + k
@@ -249,8 +260,6 @@ for k in range(NROWS):
         if ov_m: wp.cell(r, 11, ov_m)
         if ov_s: wp.cell(r, 17, ov_s)
         if ov_p: wp.cell(r, 15, ov_p)
-        if no == 7:
-            wp.cell(r, 27, (memo + ' / ' if memo else '') + 'オーダーライン（リース資産 010、19,500,000円）の前払い半額。残金は後日請求。費用は固定資産台帳の減価償却で計上するため対象外（2026-11-29）')
     for c in (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 15, 17, 18, 21, 22): wp.cell(r, c).fill = INP
     wp.cell(r, 2).number_format = MON; wp.cell(r, 5).number_format = NUM
     key = f'G{r}&"|"&H{r}&"|"&I{r}'; key0 = f'G{r}&"|"&H{r}&"|"'
@@ -272,8 +281,8 @@ for k in range(NROWS):
     if k < len(data) and data[k][6]:   # 連動指標の初期値＝マスタの既定（入力セルなので後から変更可）
         ind = DEF_IND.get((data[k][6], data[k][7]), '')
         if ind: wp.cell(r, 21, ind)
-        if data[k][0] in QTY:
-            ind, qty, note = QTY[data[k][0]]
+        if qty_for(data[k]):
+            ind, qty, note = qty_for(data[k])
             wp.cell(r, 21, ind); wp.cell(r, 22, qty)
             old = data[k][9] or ''
             wp.cell(r, 27, (old + ' / ' if old else '') + '総数量: ' + note)
