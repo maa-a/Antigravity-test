@@ -78,6 +78,7 @@ notes = {
  'CX2509JKSBSTK-SJ9': '神戸の販売分から72を払い出さない（東京差異71＋3会場で実物が1多い）。',
  'CX2509JKSMPOSCKV': '東京差異7の二重払出分。神戸の販売分から4を払い出さない。',
 }
+rowmap = {}
 r = H + 1; k = 1
 rows_all = list(items) + [dict(jan='なし', code='CX2509JKSDTPCHCLP2', name=name.get('CX2509JKSDTPCHCLP2'), sap=sap.get('CX2509JKSDTPCHCLP2', 0),
                                more=0, dec=0, logi=None, p=1, U=0)]
@@ -127,6 +128,7 @@ for it in rows_all:
     ws.cell(r, 20).fill = WAIT; ws.cell(r, 21).fill = NG
     if c in keep_real: ws.cell(r, 14).fill = OK
     if c in kaigai: ws.cell(r, 12).fill = OK
+    rowmap[c] = r
     r += 1; k += 1
 end = r - 1
 txt(ws, r, 4, '合計', True)
@@ -136,8 +138,64 @@ for cc in list(range(6, 18)) + [19, 20, 21]:
 for cc in range(1, 24): ws.cell(r, cc).fill = TF; ws.cell(r, cc).border = BD; ws.cell(r, cc).font = Font(name=F, bold=True)
 ws.freeze_panes = f'E{H+1}'; ws.auto_filter.ref = f'A{H}:W{end}'
 
+# ------------------------------------------------------------------ 3.実施後も残る差異
+import csv
+hik = {}
+for rr in list(csv.reader(open(U + 'f4bfe9a2-12.8_______.csv', encoding='cp932')))[1:]:
+    if len(rr) > 8: hik[rr[3]] = int(rr[8])
+w3 = wb.create_sheet('1-2.実施後も残る差異', 1)
+S1 = "'1.12月払出まとめ'!"
+txt(w3, 1, 1, '「1.12月払出まとめ」のQ列（12月の確定払出）を払い出し、神戸の販売数からU列の数を払い出さなかった後も、ロジと合わない品目', True, 14)
+txt(w3, 2, 1, '実施後の差 ＝ ロジ12/8 −（SAP12/8 − Q列）− U列。マイナス＝SAPの方が多い（実物が少ない）。プラス＝実物の方が多い。数式は1.シートを参照しているので、1.シートを直すと自動で変わる。')
+txt(w3, 3, 1, '前提：神戸の販売数がU列の数以上あること（足りない場合は残りを次の払出に繰り越す。右側の「神戸への出荷数」と比べて確認）。黄色セルに対応方針を記入してください。')
+hd3 = ['No.', '品目コード', '品目名', 'SAP 12/8', 'Q列\n12月の確定払出', 'Q列払出後の\nSAP', 'ロジ 12/8\n（SAP単位）', 'U列\n神戸で払い出さない数', '実施後の差\n(ロジ−SAP)', '神戸への出荷数\n（ロジ引当）', '内容・推定原因', '対応方針（記入）']
+head(w3, H, hd3, [5, 20, 38, 11, 12, 12, 11, 13, 11, 13, 60, 30])
+why = {
+ 'CX2509JKSPOSC-KG5': 'ポストカードの単位（SAPの枚数とロジのセット数の混在。指摘済み）を整理してから確定。ロジが12枚少ない。',
+ 'CX2509JKSPOSC-SJ9': '同上。ロジが20枚多い。',
+ 'CX2509JKSIRG-GE11': 'SAP22／ロジ19／清算28で一致しない。11/6までSAP「その他(ZZ01)」に9個あった件を確認。',
+ 'CX2509JKSMUSICBOX': '清算13／SAP12／ロジ10。破損・サンプル等の記録漏れか。',
+ 'CX2509JKSIRG-GE17': '差ではない：ロジの1個＋遠藤さん持ち込み1個＝SAP2個。ロジに無い1個は遠藤さんが持っている（神戸に持ち込み）。',
+}
+r = H + 1; k = 1
+for it in rows_all:
+    c = it['code']; rr = rowmap[c]
+    if c in ('CX2509JKSSKFINGER', 'CX2509JKSDTPCHCLP2'): continue
+    q = ws.cell(rr, 17).value  # 数式なのでPythonで再計算する
+    lg = ws.cell(rr, 22).value
+    sap_ = ws.cell(rr, 6).value
+    qv = ws.cell(rr, 10).value + ws.cell(rr, 11).value + ws.cell(rr, 12).value + (ws.cell(rr, 13).value - ws.cell(rr, 14).value - ws.cell(rr, 15).value)
+    uv = ws.cell(rr, 21).value
+    gap = (lg or 0) - (sap_ - qv) - uv
+    if gap == 0 and c not in why: continue
+    vals = [k, c, it['name']]
+    for i, x in enumerate(vals, 1): w3.cell(r, i, x)
+    w3.cell(r, 4, f'={S1}F{rr}'); w3.cell(r, 5, f'={S1}Q{rr}'); w3.cell(r, 6, f'=D{r}-E{r}')
+    w3.cell(r, 7, f'={S1}V{rr}'); w3.cell(r, 8, f'={S1}U{rr}'); w3.cell(r, 9, f'=G{r}-F{r}-H{r}')
+    w3.cell(r, 10, hik.get(c, 0))
+    w3.cell(r, 11, why.get(c, 'ロジがSAPより少ない（破損・サンプル・不良の記録漏れか）。追加で払い出すかを決める。'))
+    for cc in range(1, 13):
+        cell = w3.cell(r, cc); cell.border = BD; cell.font = Font(name=F)
+        if 4 <= cc <= 10: cell.number_format = NUM
+        if cc == 11: cell.alignment = wrap
+    w3.cell(r, 9).font = Font(name=F, bold=True); w3.cell(r, 9).fill = NG if gap < 0 else WAIT
+    if c == 'CX2509JKSIRG-GE17': w3.cell(r, 9).fill = OK
+    w3.cell(r, 12).fill = WAIT
+    r += 1; k += 1
+e3 = r - 1
+txt(w3, r, 3, '合計', True)
+w3.cell(r, 9, f'=SUM(I{H+1}:I{e3})').number_format = NUM
+for cc in range(1, 13): w3.cell(r, cc).fill = TF; w3.cell(r, cc).border = BD; w3.cell(r, cc).font = Font(name=F, bold=True)
+txt(w3, r + 1, 3, 'うち実際の差（夏油#17は遠藤さん持ち込みのため除く）', True)
+w3.cell(r + 1, 9, f'=SUMIF(B{H+1}:B{e3},"<>CX2509JKSIRG-GE17",I{H+1}:I{e3})').number_format = NUM
+w3.cell(r + 1, 9).font = Font(name=F, bold=True)
+r += 1
+txt(w3, r + 2, 1, '※神戸でU列の数を払い出さない品目（缶バッジ懐玉玉折421・渋谷事変932、ミニ色紙懐玉玉折284 など）は、神戸の販売数がU列より少ないと調整しきれない。その場合は残りを次の払出（返送後の検品差異など）に繰り越す。')
+txt(w3, r + 3, 1, '※宿儺の指風お菓子・脱兎クリップのみはロジ対象外。Q列を払い出せば基準（お菓子12,000＝JLD在庫、クリップのみ40＝セット側の在庫）と一致する。')
+w3.freeze_panes = f'D{H+1}'
+
 # ------------------------------------------------------------------ 2.検品差異の清算
-w2 = wb.create_sheet('2.検品差異の清算（SPJ）', 1)
+w2 = wb.create_sheet('2.検品差異の清算（SPJ）', 2)
 txt(w2, 1, 1, '札幌・石川・仙台開催分 検品差異の費用清算（SPJ様へ請求）', True, 14)
 txt(w2, 2, 1, '元の清算額（数量差異確認ファイル）190,079円（税込）から、実物があるリング3品目を外す。SPJが報告した不良も清算対象（DBSに戻った時に不良として数えられていない可能性があるため）。マイナスの差異は清算しない。')
 txt(w2, 3, 1, 'SAPの払出（1.シート）と、SPJへの請求（このシート）は別物。SAPが既に少ない品目は「払い出さない」が、請求はする。')
@@ -179,7 +237,8 @@ txt(w0, 1, 1, '呪術廻戦展（懐玉・玉折／渋谷事変） 12月の在�
 txt(w0, 2, 1, '作成：2026/12/8　対象：SAP在庫（CX催事・DBS倉庫・その他）／ロジ（DBS倉庫のロジザード）　案件番号 619')
 sections = [
  ('このファイルの見方', [
-  ('1.12月払出まとめ', '品目ごとに、12月にSAPで払い出す数（確定）・判断待ちの数・神戸会場の販売分で差し引く数をまとめた表。まずここを見る。'),
+  ('1.12月払出まとめ', '品目ごとに、12月にSAPで払い出す数（確定＝Q列）・判断待ちの数・神戸会場の販売分で差し引く数（U列）をまとめた表。まずここを見る。'),
+  ('1-2.実施後も残る差異', 'Q列を払い出し、神戸の販売分からU列を払い出さなかった後も、ロジと合わない品目と差異数。'),
   ('2.検品差異の清算（SPJ）', '札幌・石川・仙台開催分の検品差異をSPJ様へ請求する金額。元の190,079円 → 116,379円（税込）。'),
   ('①②③（状況シート）', 'ロジ（12/8）とSAPを照合した状況。①東京差異の二重払出、②残る差異、③SAPを「減らさない」調整。前回作成のまま。'),
  ]),
