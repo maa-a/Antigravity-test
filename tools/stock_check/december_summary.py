@@ -33,7 +33,9 @@ def head(ws, row, hdrs, widths, fills=None):
         c = ws.cell(row, i, h); c.font = Font(name=F, bold=True, color='FFFFFF'); c.fill = (fills or {}).get(i, HF); c.border = BD
         c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
         ws.column_dimensions[c.column_letter].width = w
-    ws.row_dimensions[row].height = 48
+    import math as _m
+    lines = max(sum(max(1, _m.ceil(len(part) * 2.0 / max(w - 1, 1))) for part in str(h).split('\n')) for h, w in zip(hdrs, widths))
+    ws.row_dimensions[row].height = max(30, lines * 14 + 4)
 
 
 def txt(ws, r, c, t, bold=False, size=10, color='000000', fill=None):
@@ -283,6 +285,47 @@ for title, rows in sections:
         r += 1
     r += 1
 txt(w0, r, 1, '関連：memo/払出保留メモ.md（リポジトリ）に同じ内容を記録。', False, 9, '595959')
+
+# 見出し・注記の行（A列だけに長い文章がある行）を表の幅で結合して読みやすくする
+import math
+from openpyxl.utils import get_column_letter as CL
+for wsx in wb.worksheets:
+    ncol = wsx.max_column
+    total_w = sum((wsx.column_dimensions[CL(i)].width or 8.43) for i in range(1, ncol + 1))
+    merged_rows = {m.min_row for m in wsx.merged_cells.ranges}
+    for row in range(1, wsx.max_row + 1):
+        a = wsx.cell(row, 1).value
+        if not isinstance(a, str) or row in merged_rows:
+            continue
+        if any(wsx.cell(row, c).value not in (None, '') for c in range(2, ncol + 1)):
+            continue
+        size = wsx.cell(row, 1).font.sz or 10
+        wsx.merge_cells(start_row=row, start_column=1, end_row=row, end_column=ncol)
+        wsx.cell(row, 1).alignment = Alignment(wrap_text=True, vertical='center', horizontal='left')
+        lines = max(1, math.ceil(len(a) * 2.0 * (size / 10) / max(total_w, 1)))
+        wsx.row_dimensions[row].height = max(18, lines * (size * 1.6))
+
+# 表の中の長い文章（折り返しのセル）に合わせて行の高さを広げる
+for wsx in wb.worksheets:
+    merged_rows = {m.min_row for m in wsx.merged_cells.ranges if m.min_col == 1}
+    for row in range(6, wsx.max_row + 1):
+        if row in merged_rows:
+            continue
+        lines = 1
+        for c in range(1, wsx.max_column + 1):
+            cell = wsx.cell(row, c)
+            if isinstance(cell.value, str) and not cell.value.startswith('=') and cell.alignment is not None and cell.alignment.wrap_text:
+                w = wsx.column_dimensions[CL(c)].width or 8.43
+                lines = max(lines, math.ceil(len(cell.value) * 2.0 / max(w, 1)))
+        if lines > 1:
+            wsx.row_dimensions[row].height = lines * 14 + 2
+
+for wsx in wb.worksheets:
+    wsx.page_setup.orientation = 'landscape'
+    wsx.page_setup.paperSize = wsx.PAPERSIZE_A4
+    wsx.page_setup.fitToWidth = 1
+    wsx.page_setup.fitToHeight = 0
+    wsx.sheet_properties.pageSetUpPr.fitToPage = True
 
 wb.calculation = CalcProperties(fullCalcOnLoad=True)
 out = '/home/user/Antigravity-test/output/呪術廻戦展_12月払出まとめ資料.xlsx'
