@@ -45,13 +45,13 @@ def txt(ws, r, c, t, bold=False, size=10, color='000000', fill=None):
 ws = wb.create_sheet('1.12月払出まとめ', 0)
 txt(ws, 1, 1, '呪術廻戦展（懐玉・玉折／渋谷事変） 12月にSAPで払い出す数量のまとめ', True, 14)
 txt(ws, 2, 1, '数量はすべてSAPの単位（ポストカードは「枚」、宿儺の指風お菓子は「個」）。基準データ：SAP 12/8、ロジ（DBS倉庫）12/8、清算データ、数量差異確認ファイル（札幌・石川・仙台）。')
-txt(ws, 3, 1, '緑＝確定（12月に払い出す）／黄＝判断待ち（③シートに記入後に払い出す）／オレンジ＝神戸会場の販売分を払い出すときに差し引く数。詳しい理由は「0.はじめに・注意事項」と③シート。')
+txt(ws, 3, 1, 'ロジとSAPは完全に一致させる：ロジが少ない分はSAPから払い出す（⑦）、ロジが多い分はSAPから減らさない（12月の差異払出を止める⑤→神戸の販売分から払い出さない）。緑＝12月に払い出す／オレンジ＝神戸の販売分を払い出すときに差し引く数。')
 H = 5
 hd = ['No.', 'JAN', '品目コード', '品目名', '入数', 'SAP 12/8\n合算', 'SAP 12/8\nCX催事', 'SAP 12/8\nDBS倉庫', 'SAP 12/8\nその他',
       '①梅田の\n払出漏れ', '②仙台の\n払出漏れ', '②´海外出荷\nデータの訂正\n（担当営業）', '③検品差異\n（差異表）', '④差異のうち\n払い出さない\n（実物あり）', '⑤差異のうち\n払い出さない\n（SAP調整）',
-      '⑥検品差異の\n払出数\n＝③−④−⑤', '【確定】\n12月の払出数\n＝①＋②＋②´＋⑥', '払出元\n（保管場所）', '払出後の\nSAP見込み',
-      '【判断待ち】\n追加で払い出す\n数（案）', '【神戸】\n販売分から\n払い出さない数', 'ロジ 12/8\n（SAP単位）', '内容・注意']
-fills = {17: PatternFill('solid', fgColor='548235'), 20: PatternFill('solid', fgColor='BF8F00'), 21: PatternFill('solid', fgColor='C65911')}
+      '⑥検品差異の\n払出数\n＝③−④−⑤', '【確定】\n12月の払出数 合計\n＝①＋②＋②´＋⑥＋⑦', '払出元\n（保管場所）', '払出後の\nSAP見込み',
+      '⑦ロジに合わせる\n追加払出\n（ロジが少ない分）', '【神戸】\n販売分から\n払い出さない数\n（ロジが多い分）', 'ロジ 12/8\n（SAP単位）', '内容・注意']
+fills = {17: PatternFill('solid', fgColor='548235'), 20: PatternFill('solid', fgColor='548235'), 21: PatternFill('solid', fgColor='C65911')}
 head(ws, H, hd, [5, 15, 20, 36, 6, 11, 10, 10, 9, 10, 10, 11, 10, 11, 11, 11, 12, 11, 11, 12, 12, 11, 52], fills)
 
 pack = {'CX2509JKSPOSC-KG5': 5, 'CX2509JKSPOSC-SJ9': 9, 'CX2509JKSSKFINGER': 10}
@@ -62,14 +62,14 @@ keep_real = {'CX2509JKSIRG-GO15': 1, 'CX2509JKSIRG-GO17': 1, 'CX2509JKSIRG-GE17'
 pending_units = {'CX2509JKSPOSC-KG5', 'CX2509JKSPOSC-SJ9'}
 notes = {
  'CX2509JKSSKFINGER': '梅田（9月）で4,000個を400個しか減らしていない分3,600＋検品差異3セット(30個)。合計3,630個を「その他(ZZ01)」から払い出すとSAPは12,000個（＝11月追加納品分・JLD保管）。差異は清算の6セットではなく差異表の3セット（東京差異3セットが二重のため）。神戸の販売分（12/11出荷500個）は別途通常どおり払い出す。',
- 'CX2509JKSPOSC-KG5': '梅田でセット数のまま払い出し×5を掛けていない分4,528枚＋検品差異3セット(15枚)。SAPのCX催事の枚数とロジのセット数が混在している件（指摘済み）は別途整理。',
- 'CX2509JKSPOSC-SJ9': '梅田で×9を掛けていない分10,480枚＋検品差異1セット(9枚)。単位混在の件（指摘済み）は別途整理。',
+ 'CX2509JKSPOSC-KG5': '梅田でセット数のまま払い出し×5を掛けていない分4,528枚＋検品差異3セット(15枚)＋ロジ（1,659セット＝8,295枚）に合わせる12枚。',
+ 'CX2509JKSPOSC-SJ9': '梅田で×9を掛けていない分10,480枚。ロジ（2,878セット＝25,902枚）の方が20枚多いため、検品差異1セット(9枚)は払い出さず、神戸の販売分から11枚を払い出さない。',
  'CX2509JKSDTPCHCLP2': '仙台（10月）でセット側（ポーチ入りクリップセット）128だけ払い出し、クリップのみ128が漏れ。払い出すとセット側と同じ40になる。神戸でもセット側と必ず同じ数を同時に払い出す。JANなし・ロジ対象外。',
  'CX2509JKSDTPCHCLP': '神戸に40個すべて引当済み。神戸で売れた数と同じ数を「脱兎クリップのみ」からも払い出す。',
  'CX2509JKSIRG-GO15': '差異表では1個不足だが、札幌の売れ残りがDBSに戻っておりロジに1個ある → 払い出さない。清算からも除外。',
  'CX2509JKSIRG-GO17': '同上（ロジに1個・神戸に引当済み）→ 払い出さない。清算からも除外。',
- 'CX2509JKSIRG-GE17': '差異表では2個不足だが、ロジに1個（神戸に引当済み）＋遠藤さん持ち込み1個で実物2個＝SAP2個 → 払い出さない。清算からも除外。',
- 'CX2509JKSIRG-GE11': 'SAP22／ロジ19／清算28で一致しない。追加払出3は原因確認後（11/6までSAP「その他」に9個あった件）。',
+ 'CX2509JKSIRG-GE17': '【例外】ロジ1・SAP2だが、ロジに無い1個は遠藤さんが持っていて神戸で販売する。今SAPを減らすと神戸で売れた時に二重になるため払い出さない。神戸の販売分（ロジ分＋持ち込み分）を払い出すとロジ・SAPとも0で一致。清算からも除外。',
+ 'CX2509JKSIRG-GE11': 'ロジ19に合わせて3を払い出す。SAP22／ロジ19／清算28で一致しない原因（11/6までSAP「その他」に9個あった件）は別途確認。',
  'CX2509JKSBMCPA-SJ5': '海外出荷（11/17）の出荷データが100個誤って記載されていた（担当営業に相談して訂正＝SAPで100払出）。実際の差は9個（ロジが清算の理論在庫より9少ない）。SAPは東京差異16の二重払出で少ないため、訂正後はSAPがロジより7少ない → 12月の検品差異2を払い出さず、神戸の販売分から5を払い出さない。',
  'CX2509JKSBMCPA-KG5': '検品差異94は清算（SPJへ請求）するが、SAPは東京差異381の二重払出で既に少ないため払い出さない。さらに神戸の販売分から284を払い出さない。',
  'CX2509JKSBBDG-SJ9': '検品差異69は清算するが、SAPは東京差異1,007の二重払出で少ないため払い出さない。神戸の販売分から932を払い出さない（神戸出荷1,700）。',
@@ -88,7 +88,7 @@ for it in rows_all:
     planned_full = umeda.get(c, 0) + sendai.get(c, 0) + kaigai.get(c, 0) + dec
     kr = keep_real.get(c, 0) * p
     if logi is None and c not in ('CX2509JKSSKFINGER', 'CX2509JKSDTPCHCLP2'): logi = 0
-    if c in pending_units or c in ('CX2509JKSSKFINGER', 'CX2509JKSDTPCHCLP2') or c in keep_real:
+    if c in ('CX2509JKSSKFINGER', 'CX2509JKSDTPCHCLP2') or c in keep_real:
         stop = 0; nokobe = 0; add = 0
     else:
         gap = logi - (it['sap'] - planned_full)
@@ -96,14 +96,12 @@ for it in rows_all:
         nokobe = gap - stop if gap > 0 else 0
         add = -gap if gap < 0 else 0
     if c in keep_real: stop = 0
-    if c == 'CX2509JKSPOSC-KG5': add = 12
-    if c == 'CX2509JKSPOSC-SJ9': nokobe = 0
     loc = byloc.get(c, {})
     vals = [k, it['jan'], c, it['name'], p if p > 1 else '', it['sap'], loc.get('CX01', 0), loc.get('DB00', 0), loc.get('ZZ01', 0),
             umeda.get(c, 0), sendai.get(c, 0), kaigai.get(c, 0), dec, kr, stop]
     for i, x in enumerate(vals, 1): ws.cell(r, i, x)
     ws.cell(r, 16, f'=M{r}-N{r}-O{r}')
-    ws.cell(r, 17, f'=J{r}+K{r}+L{r}+P{r}')
+    ws.cell(r, 17, f'=J{r}+K{r}+L{r}+P{r}+T{r}')
     src_loc = 'その他(ZZ01)' if c == 'CX2509JKSSKFINGER' else ('CX催事(CX01)')
     ws.cell(r, 18, src_loc)
     ws.cell(r, 19, f'=F{r}-Q{r}')
@@ -116,7 +114,7 @@ for it in rows_all:
     if not note:
         bits = []
         if dec: bits.append(f'札幌・石川・仙台の検品差異{dec}を払い出す。' if stop == 0 else f'検品差異{dec}のうち{stop}は払い出さない（SAPが既に少ない）。')
-        if add: bits.append(f'ロジがSAPより{add}少ない（破損・サンプル等の記録漏れか）→ 追加払出は判断待ち。')
+        if add: bits.append(f'ロジがSAPより{add}少ない（破損・サンプル等の記録漏れか）→ ロジに合わせて{add}を払い出す。')
         if nokobe: bits.append(f'神戸の販売分から{nokobe}を払い出さない（東京差異の二重払出分など）。')
         note = ''.join(bits) or '12月の払出なし。'
     ws.cell(r, 23, note)
@@ -125,7 +123,7 @@ for it in rows_all:
         if 5 <= cc <= 22 and cc != 18: cell.number_format = NUM
         if cc == 23: cell.alignment = wrap
     ws.cell(r, 17).fill = OK; ws.cell(r, 17).font = Font(name=F, bold=True)
-    ws.cell(r, 20).fill = WAIT; ws.cell(r, 21).fill = NG
+    ws.cell(r, 20).fill = OK; ws.cell(r, 21).fill = NG
     if c in keep_real: ws.cell(r, 14).fill = OK
     if c in kaigai: ws.cell(r, 12).fill = OK
     rowmap[c] = r
@@ -145,7 +143,7 @@ for rr in list(csv.reader(open(U + 'f4bfe9a2-12.8_______.csv', encoding='cp932')
     if len(rr) > 8: hik[rr[3]] = int(rr[8])
 w3 = wb.create_sheet('1-2.実施後も残る差異', 1)
 S1 = "'1.12月払出まとめ'!"
-txt(w3, 1, 1, '「1.12月払出まとめ」のQ列（12月の確定払出）を払い出し、神戸の販売数からU列の数を払い出さなかった後も、ロジと合わない品目', True, 14)
+txt(w3, 1, 1, '「1.12月払出まとめ」のQ列を払い出し、神戸の販売数からU列の数を払い出さなかった後の ロジとSAPの差（確認用）', True, 14)
 txt(w3, 2, 1, '実施後の差 ＝ ロジ12/8 −（SAP12/8 − Q列）− U列。マイナス＝SAPの方が多い（実物が少ない）。プラス＝実物の方が多い。数式は1.シートを参照しているので、1.シートを直すと自動で変わる。')
 txt(w3, 3, 1, '前提：神戸の販売数がU列の数以上あること（足りない場合は残りを次の払出に繰り越す。右側の「神戸への出荷数」と比べて確認）。黄色セルに対応方針を記入してください。')
 hd3 = ['No.', '品目コード', '品目名', 'SAP 12/8', 'Q列\n12月の確定払出', 'Q列払出後の\nSAP', 'ロジ 12/8\n（SAP単位）', 'U列\n神戸で払い出さない数', '実施後の差\n(ロジ−SAP)', '神戸への出荷数\n（ロジ引当）', '内容・推定原因', '対応方針（記入）']
@@ -155,7 +153,7 @@ why = {
  'CX2509JKSPOSC-SJ9': '同上。ロジが20枚多い。',
  'CX2509JKSIRG-GE11': 'SAP22／ロジ19／清算28で一致しない。11/6までSAP「その他(ZZ01)」に9個あった件を確認。',
  'CX2509JKSMUSICBOX': '清算13／SAP12／ロジ10。破損・サンプル等の記録漏れか。',
- 'CX2509JKSIRG-GE17': '差ではない：ロジの1個＋遠藤さん持ち込み1個＝SAP2個。ロジに無い1個は遠藤さんが持っている（神戸に持ち込み）。',
+ 'CX2509JKSIRG-GE17': '例外：ロジの1個＋遠藤さん持ち込み1個＝SAP2個。神戸で売れた時に2個とも払い出せばロジ・SAPとも0になる。',
 }
 r = H + 1; k = 1
 for it in rows_all:
@@ -164,10 +162,11 @@ for it in rows_all:
     q = ws.cell(rr, 17).value  # 数式なのでPythonで再計算する
     lg = ws.cell(rr, 22).value
     sap_ = ws.cell(rr, 6).value
-    qv = ws.cell(rr, 10).value + ws.cell(rr, 11).value + ws.cell(rr, 12).value + (ws.cell(rr, 13).value - ws.cell(rr, 14).value - ws.cell(rr, 15).value)
+    qv = ws.cell(rr, 10).value + ws.cell(rr, 11).value + ws.cell(rr, 12).value + (ws.cell(rr, 13).value - ws.cell(rr, 14).value - ws.cell(rr, 15).value) + ws.cell(rr, 20).value
     uv = ws.cell(rr, 21).value
     gap = (lg or 0) - (sap_ - qv) - uv
     if gap == 0 and c not in why: continue
+    if c in ('CX2509JKSPOSC-KG5','CX2509JKSPOSC-SJ9','CX2509JKSIRG-GE11','CX2509JKSMUSICBOX') and gap == 0: continue
     vals = [k, c, it['name']]
     for i, x in enumerate(vals, 1): w3.cell(r, i, x)
     w3.cell(r, 4, f'={S1}F{rr}'); w3.cell(r, 5, f'={S1}Q{rr}'); w3.cell(r, 6, f'=D{r}-E{r}')
@@ -186,9 +185,11 @@ e3 = r - 1
 txt(w3, r, 3, '合計', True)
 w3.cell(r, 9, f'=SUM(I{H+1}:I{e3})').number_format = NUM
 for cc in range(1, 13): w3.cell(r, cc).fill = TF; w3.cell(r, cc).border = BD; w3.cell(r, cc).font = Font(name=F, bold=True)
-txt(w3, r + 1, 3, 'うち実際の差（夏油#17は遠藤さん持ち込みのため除く）', True)
+txt(w3, r + 1, 3, 'うち調整が必要な差（夏油#17は例外のため除く）', True)
 w3.cell(r + 1, 9, f'=SUMIF(B{H+1}:B{e3},"<>CX2509JKSIRG-GE17",I{H+1}:I{e3})').number_format = NUM
 w3.cell(r + 1, 9).font = Font(name=F, bold=True)
+r += 1
+txt(w3, r + 2, 1, '※ここに載っていない品目は、Q列の払出とU列の差し引きをすると ロジとSAPが一致する（差0）。')
 r += 1
 txt(w3, r + 2, 1, '※神戸でU列の数を払い出さない品目（缶バッジ懐玉玉折421・渋谷事変932、ミニ色紙懐玉玉折284 など）は、神戸の販売数がU列より少ないと調整しきれない。その場合は残りを次の払出（返送後の検品差異など）に繰り越す。')
 txt(w3, r + 3, 1, '※宿儺の指風お菓子・脱兎クリップのみはロジ対象外。Q列を払い出せば基準（お菓子12,000＝JLD在庫、クリップのみ40＝セット側の在庫）と一致する。')
@@ -255,7 +256,7 @@ sections = [
   ('宿儺の指風お菓子', '神戸向け500個（12/11出荷・JLDから納品）の販売分は通常どおり払い出す。12月の払出後のSAP 12,000個＝JLDの在庫。'),
  ]),
  ('必ず守るルール', [
-  ('SAPは数量を戻せない', 'SAPが実物より少ない差は、今後の払出を「減らさない」ことで合わせる。SAPが多い差は追加で払い出す。'),
+  ('ロジとSAPは完全に一致させる', 'ロジが少ない分はSAPから払い出す。ロジが多い分はSAPから減らさない（SAPは数量を戻せないため、12月の差異払出を止める→神戸の販売分から払い出さない、の順で合わせる）。'),
   ('入数を掛ける', 'ポストカードセット5枚入×5、9枚入×9、宿儺の指風お菓子×10。販売数がセット数・箱数で来たら、SAPの単位に直してから払い出す。'),
   ('ロジに無い品目も処理する', 'お菓子（JLD保管）、脱兎クリップのみ（JANなし）も差異の処理をする。'),
   ('SPJの不良も清算対象', 'DBSに戻った時に不良として数えられていない可能性があるため、差異から除かない。'),
@@ -266,10 +267,10 @@ sections = [
   ('検品差異の多くはSPJ側', 'SPJの会場間の転送数は前会場の理論在庫を写した数で、実際には数えていない。SPJの最終理論在庫とDBSに戻った数の差が検品差異。DBSの検品数はロジと一致している。'),
  ]),
  ('判断待ち（決まったら1.シート黄色列・③シートに反映）', [
-  ('③シートの対応方針', '黄色の列に方針を記入して返送 → 1.シートの「追加で払い出す数（案）」を確定する。'),
-  ('夏油 傑 イメージリング#11 3', 'SAP22／ロジ19／清算28。11/6までSAP「その他」に9個あった件を確認。'),
+  ('夏油 傑 イメージリング#11', 'ロジに合わせて3を払い出す（確定）。SAP22／ロジ19／清算28の原因（11/6までSAP「その他」に9個あった件）は別途確認。'),
+  ('夏油 傑 イメージリング#17（例外）', 'ロジ1・SAP2。遠藤さん持ち込み1個があるため今は払い出さない。神戸の販売時に2個とも払い出す前提でよいか確認。'),
   ('ダイカットステッカー懐玉玉折の売価', '上代「税込600／税抜273」が不一致。税込300円なら清算 −201円。'),
-  ('ポストカードセットの単位', 'SAPのCX催事（枚）とロジ（セット）の混在。指摘済み。整理後に差を確定。'),
+  ('ポストカードセットの単位', 'SAPは枚、ロジはセット。ロジ×入数で比べて、5枚入は12枚払出、9枚入は20枚減らさない、で合わせている。'),
  ]),
 ]
 r = 4
