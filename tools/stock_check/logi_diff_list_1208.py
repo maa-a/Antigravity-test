@@ -58,7 +58,7 @@ for it in items:
     else: ws.cell(r,13,it['logi']); ws.cell(r,14,f'=M{r}-L{r}')
     rem={'CX2509JKSBBDG-KG5':'戻した後も+138残る（3会場の検品で実物+151＝マイナス差異。②シート参照）',
          'CX2509JKSBMCPA-SJ5':'戻した後もロジが109少ない（11/17海外出荷数の件。②シート参照）',
-         'CX2509JKSSKFINGER':'東京差異3セット（30個）。戻しは不要：12月の差異払出を差異ファイルの3セット（30個）で行えばSAPは0（清算の3会場差異6セット＝60個は東京差異を含む数）。ロジ対象外（JLD保管）',
+         'CX2509JKSSKFINGER':'東京差異3セット（30個）。12月の差異払出は差異ファイルの3セット（30個）で行う（清算の3会場差異6セット＝60個は東京差異を含む数）。ロジ対象外のため③シートで基準を置き換えて処理数を出している',
          'CX2509JKSMPOSCKV':'戻した後もロジが3少ない（②シート参照）'}.get(it['code'],'')
     ws.cell(r,15,rem)
     for c in range(1,18):
@@ -119,7 +119,7 @@ for it in items:
 end2=r-1
 ws2.conditional_formatting.add(f'L{H+1}:L{end2}',CellIsRule(operator='notEqual',formula=['0'],fill=PatternFill('solid',fgColor='FCE4D6')))
 ws2.freeze_panes=f'F{H+1}'; ws2.auto_filter.ref=f'A{H}:P{end2}'
-note(ws2,r+1,'※脱兎クリップのみ（CX2509JKSDTPCHCLP2・JANなし）はロジ・清算の対象外のため載せていない（神戸で128払出予定。保留メモ参照）。')
+note(ws2,r+1,'※宿儺の指風お菓子・脱兎クリップのみ（JANなし）はロジに無いため、③シートで基準を置き換えて差異の処理数を出している。')
 # ---- Sheet3 調整方法（SAPは戻せない → 今後の払出を減らさないことで合わせる）
 ws3=wb.create_sheet('③調整方法（減らさない数量）')
 note(ws3,1,'SAPは数量を戻せないため、今後の払出で「減らさない」ことで ロジ に合わせる',14,True,'000000')
@@ -153,13 +153,30 @@ for it in items:
     for c in (12,13,14): ws3.cell(r,c).font=Font(name=F,bold=True)
     for c in (16,17): ws3.cell(r,c).fill=IN
     r+=1; k+=1
+# ロジに無い2品目：ロジの代わりの基準で同じ計算をする
+special=[('なし（JLD保管）','CX2509JKSSKFINGER',name.get('CX2509JKSSKFINGER'),12000,sap.get('CX2509JKSSKFINGER',0),3600,30,0,
+          '基準＝12,000（旧在庫は仙台で完売＝0、11月追加納品12,000はJLD保管）。梅田漏れ3,600＋3会場差異3セット（30個）を払い出すと基準と一致。東京差異3セットは清算の差異6セットに含まれるため、払い出す差異は差異ファイルの3セット。神戸の販売分は通常どおり払い出す。'),
+         ('なし','CX2509JKSDTPCHCLP2',name.get('CX2509JKSDTPCHCLP2'),40,sap.get('CX2509JKSDTPCHCLP2',0),128,0,0,
+          '基準＝セット相手の脱兎ポーチ入りクリップセット（CLP：SAP40＝ロジ40）。仙台の払出漏れ128を払い出すと一致。今後はCLPと同じ数（神戸の販売数・差異）を必ず同時に払い出す。')]
+for jan,code,nm,base,sp,more_,dec_,u_,wtxt in special:
+    for i,x in enumerate([k,jan,code,nm,base,sp,more_,dec_],1): ws3.cell(r,i,x)
+    ws3.cell(r,9,f'=F{r}-G{r}-H{r}'); ws3.cell(r,10,f'=E{r}-I{r}'); ws3.cell(r,11,u_)
+    ws3.cell(r,12,f'=IF(J{r}>0,MIN(J{r},H{r}),0)'); ws3.cell(r,13,f'=IF(J{r}>0,J{r}-L{r},0)'); ws3.cell(r,14,f'=IF(J{r}<0,-J{r},0)')
+    ws3.cell(r,15,wtxt)
+    for c in range(1,18):
+        cell=ws3.cell(r,c); cell.border=BD; cell.font=Font(name=F)
+        if 5<=c<=14: cell.number_format=NUM
+        if c==15: cell.alignment=Alignment(wrap_text=True,vertical='top')
+    ws3.cell(r,5).fill=PatternFill('solid',fgColor='EDEDED')
+    for c in (16,17): ws3.cell(r,c).fill=IN
+    r+=1; k+=1
 end3=r-1
 ws3.cell(r,4,'合計').font=Font(name=F,bold=True)
 for c in (10,11,12,13,14):
     L=ws3.cell(H,c).column_letter; ws3.cell(r,c,f'=SUM({L}{H+1}:{L}{end3})').number_format=NUM
 for c in range(1,18): ws3.cell(r,c).fill=TF; ws3.cell(r,c).border=BD; ws3.cell(r,c).font=Font(name=F,bold=True)
 note(ws3,r+2,'※「神戸の販売分から払い出さない数」が神戸の販売数より多い場合は、次の払出（返送後の検品差異・MAPPA向け出荷など）に繰り越す。')
-note(ws3,r+3,'※宿儺の指風お菓子・脱兎クリップのみはロジ対象外のため対象外（お菓子は12月の差異払出3セット＝30個でSAP0）。')
+note(ws3,r+3,'※宿儺の指風お菓子・脱兎クリップのみはロジに無いため、灰色のE列にロジの代わりの基準（お菓子＝JLDの新規12,000／クリップのみ＝セット相手CLPの在庫40）を入れて同じ計算をしている。')
 ws3.freeze_panes=f'E{H+1}'
 
 wb.calculation=CalcProperties(fullCalcOnLoad=True)
