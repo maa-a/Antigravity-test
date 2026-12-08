@@ -2,6 +2,7 @@
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
 from openpyxl.workbook.properties import CalcProperties
+from openpyxl.utils import get_column_letter as CL
 
 BASE = '/home/user/Antigravity-test/tools/stock_check/logi_diff_list_1208.py'
 src = open(BASE, encoding='utf-8').read().replace("wb.save(out); print(out,", "print('build',")
@@ -219,6 +220,78 @@ txt(w3, r + 2, 1, '※神戸でU列の数を払い出さない品目（缶バッ
 txt(w3, r + 3, 1, '※宿儺の指風お菓子・脱兎クリップのみはロジ対象外。Q列を払い出せば基準（お菓子12,000＝JLD在庫、クリップのみ40＝セット側の在庫）と一致する。')
 w3.freeze_panes = f'D{H+1}'
 
+# ------------------------------------------------------------------ 1-3.案件別の払出数量
+w4 = wb.create_sheet('1-3.案件別の払出数量', 2)
+txt(w4, 1, 1, '案件別の払出数量（案件①差異分／案件②神戸販売分）', True, 14)
+txt(w4, 2, 1, '案件①差異分＝札幌・石川・仙台の検品差異のうち実物がない分（1.シートのM列−N列）を全部払い出す（SPJ様へ清算する数と同じ。入数のある品目はSAP単位）。')
+txt(w4, 3, 1, '案件②神戸販売分＝1.シートのQ列から、案件①に移した差異（P列）を引いた数（梅田・仙台の払出漏れ、海外出荷データの訂正、ロジに合わせる追加払出）。神戸の販売数が決まったら、販売数から「払い出さない数」を引いた数も案件②で払い出す。')
+txt(w4, 4, 1, '案件①で差異を全部払い出すため、SAPが既に少ない品目（1.シート⑤列）はその分だけ「神戸で払い出さない数」が増える。これでロジとSAPは一致する（右端の確認列が0）。')
+hd4 = ['No.', 'JAN', '品目コード', '品目名', '入数', 'SAP 12/8\n合算',
+       '【案件①差異分】\n12月の払出数\n(SAP単位)\n＝M−N', '案件①\n払出元', 'SPJ清算数\n(セット単位)', 'SPJ清算額\n(税込)',
+       '【案件②神戸販売分】\n12月の払出数\n＝Q−P', '案件②の内訳', '案件②\n払出元',
+       '【案件②】\n神戸の販売分から\n払い出さない数\n＝U＋⑤', '12月の払出\n合計\n(①＋②)', '12月払出後の\nSAP見込み', 'ロジ 12/8\n(SAP単位)', '確認：神戸後の差\n(ロジ−SAP−払い出さない数)\n0なら一致', '注意']
+f4 = {7: PatternFill('solid', fgColor='7030A0'), 11: PatternFill('solid', fgColor='548235'), 14: PatternFill('solid', fgColor='C65911')}
+head(w4, H + 1, hd4, [5, 15, 20, 34, 6, 11, 14, 12, 11, 11, 15, 30, 12, 15, 11, 12, 11, 15, 40], f4)
+H4 = H + 1
+cx_only = {}
+r = H4 + 1; k = 1
+for it in rows_all:
+    c = it['code']; rr = rowmap[c]
+    loc = byloc.get(c, {})
+    for i, x in enumerate([k, ws.cell(rr, 2).value, c, it['name'], ws.cell(rr, 5).value], 1): w4.cell(r, i, x)
+    w4.cell(r, 6, f'={S1}F{rr}')
+    w4.cell(r, 7, f'=MAX(0,{S1}M{rr}-{S1}N{rr})')
+    w4.cell(r, 9, f'={S1}X{rr}'); w4.cell(r, 10, f'={S1}AA{rr}')
+    w4.cell(r, 11, f'={S1}Q{rr}-{S1}P{rr}')
+    parts = []
+    for col, lab in ((10, '梅田漏れ'), (11, '仙台漏れ'), (12, '海外訂正'), (20, 'ロジ調整')):
+        val = ws.cell(rr, col).value
+        if isinstance(val, (int, float)) and val: parts.append(f'{lab}{val:,}')
+    w4.cell(r, 12, '／'.join(parts))
+    w4.cell(r, 14, f'={S1}U{rr}+{S1}O{rr}')
+    w4.cell(r, 15, f'=G{r}+K{r}')
+    w4.cell(r, 16, f'=F{r}-O{r}')
+    lg = ws.cell(rr, 22).value
+    if isinstance(lg, (int, float)):
+        w4.cell(r, 17, f'={S1}V{rr}'); w4.cell(r, 18, f'=Q{r}-P{r}-N{r}')
+    else:
+        w4.cell(r, 17, '（ロジ対象外）'); w4.cell(r, 18, '')
+    # 払出元：12/8 SAPの在庫がある保管場所で足りるか
+    cx = loc.get('CX01', 0); zz = loc.get('ZZ01', 0)
+    q1 = max(0, (ws.cell(rr, 13).value or 0) - (ws.cell(rr, 14).value or 0))
+    q2 = sum(v for v in [ws.cell(rr, cc).value for cc in (10, 11, 12, 20)] if isinstance(v, (int, float)))
+    note = ''
+    if c == 'CX2509JKSSKFINGER':
+        s1 = s2 = 'その他(ZZ01)'
+    else:
+        s2 = 'CX催事(CX01)' if q2 else ''
+        avail = cx - q2
+        if q1 == 0: s1 = ''
+        elif avail >= q1: s1 = 'CX催事(CX01)'
+        else:
+            s1 = f'CX催事{max(avail,0)}＋DBS倉庫{q1-max(avail,0)}'
+            note = f'CX催事の在庫（{cx}）が足りないため、案件①の{q1-max(avail,0)}はDBS倉庫(DB00)から払い出す。'
+    w4.cell(r, 8, s1); w4.cell(r, 13, s2)
+    if c in keep_real: note = '差異はあるが実物あり（清算・払出とも対象外）。' + (note or '')
+    if c == 'CX2509JKSIRG-GE17': note = '例外：遠藤さん持ち込み1個。神戸で2個とも売れたら販売分で2個払い出す（確認列−1は持ち込み分）。'
+    if c == 'CX2509JKSDTPCHCLP2': note = '神戸ではセット側（ポーチ入りクリップセット）と同じ販売数を案件②で払い出す。'
+    w4.cell(r, 19, note)
+    for cc in range(1, 20):
+        cell = w4.cell(r, cc); cell.border = BD; cell.font = Font(name=F)
+        if cc in (5, 6, 7, 9, 10, 11, 14, 15, 16, 17, 18): cell.number_format = NUM
+        if cc in (12, 19): cell.alignment = wrap
+    for cc, fl in ((7, PatternFill('solid', fgColor='E4DFEC')), (11, OK), (14, NG)):
+        w4.cell(r, cc).fill = fl; w4.cell(r, cc).font = Font(name=F, bold=True)
+    r += 1; k += 1
+e4 = r - 1
+txt(w4, r, 4, '合計', True)
+for cc in (6, 7, 9, 10, 11, 14, 15, 16, 18):
+    L = CL(cc); w4.cell(r, cc, f'=SUM({L}{H4+1}:{L}{e4})').number_format = NUM
+for cc in range(1, 20): w4.cell(r, cc).fill = TF; w4.cell(r, cc).border = BD; w4.cell(r, cc).font = Font(name=F, bold=True)
+txt(w4, r + 2, 1, '※案件①の数量（SAP単位）とSPJ清算数（セット単位）は同じもの。ポストカード5枚入15枚＝3セット、9枚入9枚＝1セット、宿儺の指風お菓子30個＝3セット。')
+txt(w4, r + 3, 1, '※原価は払い出した数量に紐づくため、同じ数量を案件①と案件②の両方で払い出さないこと（二重払出になる）。')
+w4.freeze_panes = f'E{H4+1}'
+
 # ------------------------------------------------------------------ 2.検品差異の清算
 w2 = wb.create_sheet('2.検品差異の清算（SPJ）', 2)
 txt(w2, 1, 1, '札幌・石川・仙台開催分 検品差異の費用清算（SPJ様へ請求）', True, 14)
@@ -263,6 +336,7 @@ txt(w0, 2, 1, '作成：2026/12/8　対象：SAP在庫（CX催事・DBS倉庫・
 sections = [
  ('このファイルの見方', [
   ('1.12月払出まとめ', '品目ごとに、12月にSAPで払い出す数（確定＝Q列）・判断待ちの数・神戸会場の販売分で差し引く数（U列）をまとめた表。まずここを見る。'),
+  ('1-3.案件別の払出数量', '案件①差異分（M−N）と案件②神戸販売分（Q−P）に分けた12月の払出数と払出元。原価を案件ごとに紐づけるためのシート。'),
   ('1-2.実施後も残る差異', 'Q列を払い出し、神戸の販売分からU列を払い出さなかった後も、ロジと合わない品目と差異数。'),
   ('2.検品差異の清算（SPJ）', '札幌・石川・仙台開催分の検品差異をSPJ様へ請求する金額。元の190,079円 → 116,379円（税込）。'),
   ('①②③（状況シート）', 'ロジ（12/8）とSAPを照合した状況。①東京差異の二重払出、②残る差異、③SAPを「減らさない」調整。前回作成のまま。'),
@@ -272,6 +346,7 @@ sections = [
   ('②仙台の払出漏れ', '脱兎クリップのみ（JANなし）128。セット側（ポーチ入りクリップセット）だけ払い出していた分。'),
   ('②´海外出荷データの訂正', 'ブラインドミニ色紙 渋谷事変 100。11/17海外出荷の出荷データが100個誤って記載されていた分。担当営業に相談して訂正する。実際の差は9個。'),
   ('③札幌・石川・仙台の検品差異', '数量差異確認ファイルのI列のプラスの数（マイナスは無視）。入数のある品目は単位を換算（お菓子3セット＝30個、ポストカード3セット＝15枚・1セット＝9枚）。'),
+  ('案件別に払い出す場合', '案件①差異分・案件②神戸販売分に分けて払い出すときは「1-3.案件別の払出数量」の数を使う。案件①＝検品差異を全部（SAP単位230＝SPJ清算183）、案件②＝Q列−差異分（18,867）、12月合計19,097。差異を全部払い出す分、神戸の販売分から払い出さない数は1,968に増える（1.シートのQ列・U列とは数が変わる）。'),
   ('払い出さない差異', '五条#15・五条#17・夏油#17 は実物がある（ロジ・遠藤さん持ち込み）ので払い出さない（③シートでは夏油#17を「1だけ払い出す」としていたが、遠藤さん持ち込み1個が分かったため0に変更）。缶バッジ渋谷事変69・ミニ色紙懐玉玉折94 などはSAPが既に少ないので払い出さない（1.シート⑤列）。'),
  ]),
  ('神戸会場（12/16〜1/7）の払出で守ること', [
@@ -348,6 +423,10 @@ for wsx in wb.worksheets:
     wsx.page_setup.fitToWidth = 1
     wsx.page_setup.fitToHeight = 0
     wsx.sheet_properties.pageSetUpPr.fitToPage = True
+
+order = ['0.はじめに・注意事項', '1.12月払出まとめ', '1-2.実施後も残る差異', '1-3.案件別の払出数量', '2.検品差異の清算（SPJ）']
+wb._sheets.sort(key=lambda w: order.index(w.title) if w.title in order else 99)
+wb.active = 0
 
 wb.calculation = CalcProperties(fullCalcOnLoad=True)
 out = '/home/user/Antigravity-test/output/呪術廻戦展_12月払出まとめ資料.xlsx'
