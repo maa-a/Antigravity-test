@@ -47,6 +47,7 @@ def txt(ws, r, c, t, bold=False, size=10, color='000000', fill=None):
 ws = wb.create_sheet('1.12月払出まとめ', 0)
 txt(ws, 1, 1, '呪術廻戦展（懐玉・玉折／渋谷事変） 12月にSAPで払い出す数量のまとめ', True, 14)
 txt(ws, 2, 1, '数量はすべてSAPの単位（ポストカードは「枚」、宿儺の指風お菓子は「個」）。基準データ：SAP 12/8、ロジ（DBS倉庫）12/8、清算データ、数量差異確認ファイル（札幌・石川・仙台）。')
+txt(ws, 4, 1, '紫の列＝SPJ様への検品差異の清算（③検品差異−④実物あり。SAPの払出数Q列とは別物：Q列には梅田・仙台の払出漏れやロジ調整が入り、SAPが既に少ない品目は払い出さないが清算はする）。清算額は「2.検品差異の清算」・SPJ様向け清算資料と同じ。')
 txt(ws, 3, 1, 'ロジとSAPは完全に一致させる：ロジが少ない分はSAPから払い出す（⑦）、ロジが多い分はSAPから減らさない（12月の差異払出を止める⑤→神戸の販売分から払い出さない）。緑＝12月に払い出す／オレンジ＝神戸の販売分を払い出すときに差し引く数。')
 H = 5
 hd = ['No.', 'JAN', '品目コード', '品目名', '入数', 'SAP 12/8\n合算', 'SAP 12/8\nCX催事', 'SAP 12/8\nDBS倉庫', 'SAP 12/8\nその他',
@@ -136,7 +137,28 @@ for cc in list(range(6, 18)) + [19, 20, 21]:
     L = ws.cell(H, cc).column_letter
     ws.cell(r, cc, f'=SUM({L}{H+1}:{L}{end})').number_format = NUM
 for cc in range(1, 24): ws.cell(r, cc).fill = TF; ws.cell(r, cc).border = BD; ws.cell(r, cc).font = Font(name=F, bold=True)
-ws.freeze_panes = f'E{H+1}'; ws.auto_filter.ref = f'A{H}:W{end}'
+# ---- SPJ清算の列（③検品差異 − ④実物あり、入数のある品目はセット数に戻す）
+price = {str(rw[0]): rw[3] for rw in dws.iter_rows(min_row=6, values_only=True) if rw[0]}
+SPF = PatternFill('solid', fgColor='7030A0')
+for i, (h, w) in enumerate([('【SPJ清算】\n清算数\n＝(③−④)÷入数', 13), ('上代\n(税込)', 9), ('卸値(税込)\n上代×67%', 11), ('【SPJ清算】\n清算額(税込)', 13)], 24):
+    c = ws.cell(H, i, h); c.font = Font(name=F, bold=True, color='FFFFFF'); c.fill = SPF; c.border = BD
+    c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    ws.column_dimensions[c.column_letter].width = w
+for rr in range(H + 1, end + 1):
+    jan = str(ws.cell(rr, 2).value)
+    pk = ws.cell(rr, 5).value or 1
+    ws.cell(rr, 24, f'=IF(M{rr}-N{rr}>0,(M{rr}-N{rr})/{pk},0)')
+    ws.cell(rr, 25, price.get(jan) or 0)
+    ws.cell(rr, 26, f'=Y{rr}*0.67')
+    ws.cell(rr, 27, f'=ROUND(Z{rr}*X{rr},0)')
+    for cc in range(24, 28):
+        cell = ws.cell(rr, cc); cell.border = BD; cell.font = Font(name=F); cell.number_format = NUM
+    ws.cell(rr, 24).font = Font(name=F, bold=True); ws.cell(rr, 27).font = Font(name=F, bold=True)
+for cc in range(24, 28):
+    ws.cell(end + 1, cc).fill = TF; ws.cell(end + 1, cc).border = BD; ws.cell(end + 1, cc).font = Font(name=F, bold=True)
+ws.cell(end + 1, 24, f'=SUM(X{H+1}:X{end})').number_format = NUM
+ws.cell(end + 1, 27, f'=SUM(AA{H+1}:AA{end})').number_format = NUM
+ws.freeze_panes = f'E{H+1}'; ws.auto_filter.ref = f'A{H}:AA{end}'
 
 # ------------------------------------------------------------------ 3.実施後も残る差異
 import csv
