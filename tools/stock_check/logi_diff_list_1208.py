@@ -120,6 +120,48 @@ end2=r-1
 ws2.conditional_formatting.add(f'L{H+1}:L{end2}',CellIsRule(operator='notEqual',formula=['0'],fill=PatternFill('solid',fgColor='FCE4D6')))
 ws2.freeze_panes=f'F{H+1}'; ws2.auto_filter.ref=f'A{H}:P{end2}'
 note(ws2,r+1,'※脱兎クリップのみ（CX2509JKSDTPCHCLP2・JANなし）はロジ・清算の対象外のため載せていない（神戸で128払出予定。保留メモ参照）。')
+# ---- Sheet3 調整方法（SAPは戻せない → 今後の払出を減らさないことで合わせる）
+ws3=wb.create_sheet('③調整方法（減らさない数量）')
+note(ws3,1,'SAPは数量を戻せないため、今後の払出で「減らさない」ことで ロジ に合わせる',14,True,'000000')
+note(ws3,2,'差＝ロジ(12/8) −（SAP 12/8 − 12月の払出予定）。プラス＝SAPが少ない → その数だけ今後の払出を止める（まず12月の検品差異払出、残りは神戸会場の販売分の払出）。')
+note(ws3,3,'マイナス＝SAPが多い → 追加で払い出す。①の戻し（I列）はこの「差」に含まれている。黄色セルに対応を記入してください。')
+hd3=['No.','JAN','品目コード','品目名','ロジ 12/8\n(SAP単位)','SAP 12/8\n(合算)','うち梅田漏れ等\n（必ず払出）','うち12月の\n検品差異払出','SAP見込み\n(予定どおり払出)','差\n(ロジ−SAP見込み)',
+     'うち東京差異\n(①の戻し分)','12月の検品差異払出を\n止める数','神戸の販売分から\n払い出さない数','追加で払い出す数','注意','対応方針（記入）','処理日・担当（記入）']
+head(ws3,H,hd3,[5,15,20,38,11,11,12,12,12,11,11,13,13,11,40,26,16])
+warn={'CX2509JKSBMCPA-SJ5':'海外出荷（SAP400）がロジでは約500の可能性。出荷実績を確認してから追加払出の数を決める',
+      'CX2509JKSPOSC-KG5':'単位の件（指摘済み）を整理してから','CX2509JKSPOSC-SJ9':'単位の件（指摘済み）を整理してから',
+      'CX2509JKSIRG-GO17':'神戸に引当済み。12月の差異払出を止めれば一致','CX2509JKSIRG-GE17':'差異2のうち1だけ払い出す（ロジに1個・神戸に引当済み）',
+      'CX2509JKSIRG-GO15':'12月の差異払出を止めれば一致','CX2509JKSIRG-GE11':'原因不明（②参照）。追加払出は原因確認後',
+      'CX2509JKSBBDG-KG5':'東京差異283＋3会場で実物が多い151−13','CX2509JKSBBDG-SJ9':'12月の差異払出69を止め、残り932を神戸の販売分で調整'}
+r=H+1; k=1
+for it in items:
+    if it['logi'] is None: continue
+    planned=it['more']+it['dec']
+    gap=it['logi']-(it['sap']-planned)
+    if gap==0: continue
+    for i,x in enumerate([k,it['jan'],it['code'],it['name'],it['logi'],it['sap'],it['more'],it['dec']],1): ws3.cell(r,i,x)
+    ws3.cell(r,9,f'=F{r}-G{r}-H{r}'); ws3.cell(r,10,f'=E{r}-I{r}')
+    ws3.cell(r,11,(it['U']*it['p']) if it['code'] in confirmed else 0)
+    ws3.cell(r,12,f'=IF(J{r}>0,MIN(J{r},H{r}),0)')
+    ws3.cell(r,13,f'=IF(J{r}>0,J{r}-L{r},0)')
+    ws3.cell(r,14,f'=IF(J{r}<0,-J{r},0)')
+    ws3.cell(r,15,warn.get(it['code'],''))
+    for c in range(1,18):
+        cell=ws3.cell(r,c); cell.border=BD; cell.font=Font(name=F)
+        if 5<=c<=14: cell.number_format=NUM
+        if c==15: cell.alignment=Alignment(wrap_text=True,vertical='top')
+    for c in (12,13,14): ws3.cell(r,c).font=Font(name=F,bold=True)
+    for c in (16,17): ws3.cell(r,c).fill=IN
+    r+=1; k+=1
+end3=r-1
+ws3.cell(r,4,'合計').font=Font(name=F,bold=True)
+for c in (10,11,12,13,14):
+    L=ws3.cell(H,c).column_letter; ws3.cell(r,c,f'=SUM({L}{H+1}:{L}{end3})').number_format=NUM
+for c in range(1,18): ws3.cell(r,c).fill=TF; ws3.cell(r,c).border=BD; ws3.cell(r,c).font=Font(name=F,bold=True)
+note(ws3,r+2,'※「神戸の販売分から払い出さない数」が神戸の販売数より多い場合は、次の払出（返送後の検品差異・MAPPA向け出荷など）に繰り越す。')
+note(ws3,r+3,'※宿儺の指風お菓子・脱兎クリップのみはロジ対象外のため対象外（お菓子は12月の差異払出3セット＝30個でSAP0）。')
+ws3.freeze_panes=f'E{H+1}'
+
 wb.calculation=CalcProperties(fullCalcOnLoad=True)
 out='/home/user/Antigravity-test/output/呪術廻戦展_ロジ差異確認リスト_1208.xlsx'
 wb.save(out); print(out, 'sheet1 rows',end-H, 'sheet2 rows',end2-H)
