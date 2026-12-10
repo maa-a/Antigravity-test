@@ -1,6 +1,6 @@
 """請求書フォーマット（v10）を作るモジュール。
 
-シート構成：基本情報（入力）／売上計算（上代×掛率）／請求書／請求書（控）。
+シート構成：基本情報（入力）／売上計算（上代×掛率）／請求書／請求書（控）／受領書（サインバック用）。
 請求書は基本情報から全自動で反映。明細は1ページ目15行、16行目以降は2〜3ページ目（最大65行）。
 
 使い方：
@@ -635,6 +635,169 @@ def build_invoice(ws, title, seal):
         (ws.title, f"OFFSET({q}!$A$1,0,0,{cond},10)", ends))
 
 
+# =====================================================================
+# 受領書（サインバック用）
+# =====================================================================
+def item_row_receipt(ws, r, k, stripe, last):
+    rf, rl = LAYOUT["raw_first"], LAYOUT["raw_last"]
+    order = f"{BI}$H${rf}:$H${rl}"
+
+    def pick(col):
+        return f'=IFERROR(INDEX({BI}${col}${rf}:${col}${rl},MATCH({k},{order},0)),"")'
+
+    st = TINT if stripe else None
+    ws.row_dimensions[r].height = 25
+    put(ws, f"B{r}", f'=IF(C{r}="","",{k})', f(9), C, fill=st)
+    put(ws, f"C{r}:F{r}", pick("B"), f(9), LW, fill=st)
+    put(ws, f"G{r}:H{r}", pick("D"), f(9), C, fill=st)
+    put(ws, f"I{r}", pick("E"), f(9), R, fill=st, fmt=NUM)
+    for col in "BCDEFGHI":
+        left = thin if col == "B" else (hair if col in ("C", "G", "I") else None)
+        right = thin if col == "I" else (hair if col in ("B", "F", "H") else None)
+        ws[f"{col}{r}"].border = Border(left=left, right=right, top=hair, bottom=thin if last else hair)
+
+
+def item_header_receipt(ws, r):
+    for rng_, t in [(f"B{r}", "No."), (f"C{r}:F{r}", "品名 / 内容"), (f"G{r}:H{r}", "税区分"), (f"I{r}", "数量")]:
+        put(ws, rng_, t, f(9, True, "FFFFFF"), C, fill=ACC)
+    box(ws, f"B{r}:I{r}", thin, Side(style="thin", color="FFFFFF"))
+    ws.row_dimensions[r].height = 20
+
+
+def build_receipt(ws, title="受領書", invoice_sheet="請求書"):
+    """請求書と同じ明細で受領書を作る。先方が受領日・署名・受領印を入れて返送する（サインバック）。"""
+    ws.sheet_view.showGridLines = False
+    widths = {"A": 2, "B": 4.5, "C": 11, "D": 34, "E": 10, "F": 7, "G": 3, "H": 12.5, "I": 14.5, "J": 2}
+    for k, v in widths.items():
+        ws.column_dimensions[k].width = round(v * LAYOUT.get("wf", 1), 2)
+
+    # ---------------- 1ページ目 ----------------
+    ws.row_dimensions[1].height = 8
+    put(ws, "B2:D2", title, f(24, True, ACC), Alignment(horizontal="left", vertical="bottom"))
+    put(ws, "B3:D3", "RECEIPT", f(9, False, GRAY), L0)
+    underline(ws, "B4:D4", med)
+    for r, lab, key, fmt in [(2, "請求書番号", "no", "@"), (3, "請求日", "date", DATE), (4, "納品日", "deliv", DATE)]:
+        put(ws, f"E{r}:F{r}", lab, f(9, True, "FFFFFF"), C, fill=ACC)
+        put(ws, f"G{r}:I{r}", txt(key), f(10), L, fmt=fmt)
+        box(ws, f"E{r}:I{r}", thin)
+    ws.row_dimensions[2].height = 34
+    ws.row_dimensions[3].height = ws.row_dimensions[4].height = 19
+    ws.row_dimensions[5].height = ws.row_dimensions[6].height = 6
+    ws.row_dimensions[7].height = 10
+
+    # 宛先＝請求書の発行者（返送先）
+    put(ws, "B8:D8", txt("me", suffix="　御中"), f(15, True), L0)
+    underline(ws, "B8:D8", Side(style="medium", color="222222"))
+    ws.row_dimensions[8].height = 30
+    put(ws, "B9:D9", f'="登録番号："&{ref("me_reg")}', f(9, color=GRAY), L0)
+
+    # 受領者＝請求先（先方）
+    put(ws, "F8:I8", txt("cust"), f(13, True), Alignment(horizontal="left", vertical="bottom"))
+    underline(ws, "F8:I8", Side(style="thin", color="222222"))
+    put(ws, "F9:I9", txt("cust_zip", prefix="〒"), f(9), L0)
+    put(ws, "F10:I10", txt("cust_addr"), f(9), L0)
+    put(ws, "F11:I11", txt("cust_bldg"), f(9), L0)
+    put(ws, "F12:I12", txt("cust_person"), f(9), L0)
+    for r in range(9, 15):
+        ws.row_dimensions[r].height = 15
+    put(ws, "B14:D14", "下記の請求書を受領いたしました。", f(10), L0)
+    ws.row_dimensions[15].height = 10
+
+    # 件名
+    put(ws, "B16:C16", "件名", f(9, True, ACC), L0)
+    put(ws, "D16:I16", txt("subject"), f(11, True), L0)
+    underline(ws, "B16:I16", hair)
+    ws.row_dimensions[16].height = 20
+    ws.row_dimensions[17].height = 4
+    ws.row_dimensions[18].height = 8
+
+    # ご請求金額（請求書シートの合計）＋お支払期限
+    put(ws, "B19:C20", "ご請求金額\n（税込）", f(10, True, "FFFFFF"), CW, fill=ACC)
+    put(ws, "D19:F20", f"='{invoice_sheet}'!I41", f(20, True, ACC), C, fmt='"¥"#,##0" -"')
+    put(ws, "G19:H20", "お支払期限", f(9, True, ACC), C, fill=TINT)
+    put(ws, "I19:I20", txt("due"), f(10, True), C, fmt="yyyy/m/d")
+    box(ws, "B19:I20", med)
+    ws.row_dimensions[19].height = ws.row_dimensions[20].height = 18
+    ws.row_dimensions[21].height = 8
+
+    # 明細（1ページ目 15行）
+    item_header_receipt(ws, 22)
+    for i in range(P1_N):
+        item_row_receipt(ws, P1_FIRST + i, i + 1, i % 2 == 1, i == P1_N - 1)
+    ws.row_dimensions[38].height = 14
+
+    # 受領確認欄
+    put(ws, "B39:I39", "受領確認欄（ご記入・ご捺印のうえ、ご返送ください）", f(10, True, "FFFFFF"), L, fill=ACC)
+    ws.row_dimensions[39].height = 20
+    fields = [(40, "受領日", "　　　　　年　　　月　　　日", C),
+              (42, "貴社名", txt("cust"), L),
+              (44, "ご所属・ご氏名", None, L),
+              (46, "ご署名", None, L)]
+    for r, lab, val, al in fields:
+        put(ws, f"B{r}:C{r+1}", lab, f(9, True, ACC), C, fill=TINT)
+        put(ws, f"D{r}:F{r+1}", val, f(11), al)
+    box(ws, "B40:F47", thin, hair)
+    for r in range(40, 48):
+        ws.row_dimensions[r].height = 20
+    put(ws, "G40:I40", "受領印", f(9, True, ACC), C, fill=TINT)
+    put(ws, "G41:I47", "印", f(28, False, "E2E8E7"), C)
+    box(ws, "G40:I47", thin)
+    ws["G40"].border = Border(left=thin, top=thin, bottom=hair)
+    ws.row_dimensions[48].height = 8
+    put(ws, "B49:I49", "※ お手数ですが、受領日・ご署名・ご捺印のうえ、本書をPDF等でご返送くださいますようお願いいたします。",
+        f(8, color=GRAY), L0)
+    put(ws, "B50:I50", f'=IF({ref("me")}="","","ご返送先：" & {ref("me")})', f(8, color=GRAY), L0)
+    ws.row_dimensions[49].height = ws.row_dimensions[50].height = 16
+    ws.row_dimensions[51].height = ws.row_dimensions[52].height = 4
+
+    # ---------------- 2ページ目以降（明細の続き） ----------------
+    P1_END = 52
+    row = P1_END + 1
+    page_ends = [P1_END]
+    k = P1_N + 1
+    for p in range(CONT_PAGES):
+        ws.row_dimensions[row].height = 8
+        put(ws, f"B{row+1}:D{row+1}", title + "（明細の続き）", f(14, True, ACC), Alignment(vertical="bottom"))
+        put(ws, f"E{row+1}:I{row+1}", f'=IF({ref("no")}="","","請求書番号：" & {ref("no")})', f(9), R0)
+        ws.row_dimensions[row + 1].height = 26
+        put(ws, f"B{row+2}:I{row+2}", f'=IF({ref("me")}="","",{ref("me")}&"　御中")&IF(AND({ref("me")}<>"",{ref("subject")}<>""),"　／　","")&{ref("subject")}', f(9, color=GRAY), L0)
+        underline(ws, f"B{row+2}:I{row+2}", med)
+        ws.row_dimensions[row + 2].height = 18
+        ws.row_dimensions[row + 3].height = 8
+        item_header_receipt(ws, row + 4)
+        first = row + 5
+        for i in range(CONT_N):
+            item_row_receipt(ws, first + i, k, i % 2 == 1, i == CONT_N - 1)
+            k += 1
+        last = first + CONT_N - 1
+        ws.row_dimensions[last + 1].height = 14
+        row = last + 2
+        page_ends.append(last + 1)
+
+    # ---------------- 印刷設定（請求書と同じ） ----------------
+    ws.row_breaks = RowBreak()
+    for e in page_ends[:-1]:
+        ws.row_breaks.append(Break(id=e))
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.orientation = "portrait"
+    ws.sheet_properties.pageSetUpPr.fitToPage = False
+    ws.page_setup.scale = LAYOUT["scale"]
+    ws.print_options.horizontalCentered = True
+    ws.page_margins.left = ws.page_margins.right = 0.4
+    ws.page_margins.top = ws.page_margins.bottom = 0.45
+    ws.page_margins.header = ws.page_margins.footer = 0.2
+    ws.oddFooter.center.text = "&P / &N"
+    ws.oddFooter.center.size = 8
+    ws.oddFooter.center.font = FONT
+    cond = f"IF({BI}{REF['count']}<={P1_N},{page_ends[0]}"
+    for p in range(1, CONT_PAGES):
+        cond += f",IF({BI}{REF['count']}<={P1_N + CONT_N * p},{page_ends[p]}"
+    cond += f",{page_ends[-1]}" + ")" * CONT_PAGES
+    q = f"'{ws.title}'"
+    LAYOUT.setdefault("print_areas", []).append(
+        (ws.title, f"OFFSET({q}!$A$1,0,0,{cond},10)", page_ends))
+
+
 def page1_height(ws):
     return sum((ws.row_dimensions[r].height or 15) for r in range(1, 53))
 
@@ -666,6 +829,8 @@ def build_workbook(OUT, sample=None, static_print_rows=None):
     build_invoice(inv, "請求書", seal)
     cp = wb.create_sheet("請求書（控）")
     build_invoice(cp, "請求書（控）", seal)
+    rc = wb.create_sheet("受領書")
+    build_receipt(rc)
 
     for idx, (title, formula, ends) in enumerate(LAYOUT["print_areas"]):
         ws = wb[title]
