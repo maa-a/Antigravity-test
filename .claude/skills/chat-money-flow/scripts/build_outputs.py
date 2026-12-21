@@ -81,7 +81,8 @@ def thread_rows(cfg):
             day, hm = (tm.split(' ') + [''])[:2] if tm else (it.get('date_label', ''), '')
             day = alias.get(day, day)
             quotes = '\n'.join(f"［引用］{q['author']}（{q['datetime']}）\n{q['text']}" for q in it['quotes'])
-            rows.append([n, day, hm, it['author'], 'メッセージ', quotes, it['body'], '\n'.join(it['attachments']),
+            author = it['author'] or cfg.get('fragment_author', '（先頭が切れたメッセージ）')
+            rows.append([n, day, hm, author, 'メッセージ', quotes, it['body'], '\n'.join(it['attachments']),
                          '\n'.join(it['reactions']), '編集済み' if it['edited'] else '', it['preview'], it['raw']])
         else:
             label = {'date': '日付の区切り', 'system': 'システム表示', 'pinned': 'ピン留め・通知表示', 'other': 'その他'}[t]

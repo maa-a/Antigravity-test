@@ -55,7 +55,9 @@ def parse_thread(lines):
                    'has_attachment_flag': bool(m.group(3)), '_lines': [ln]}
             continue
         if cur is None:
-            items.append({'type': 'other', 'text': s, 'raw': ln})
+            # 見出し行（「〜 が作成」）より前から始まるメッセージ（コピーの先頭が途中から始まった場合）
+            cur = {'type': 'message', 'date_label': date_label, 'preview': '', 'author': '',
+                   'fragment': True, 'has_attachment_flag': False, '_lines': ['', ln]}
             continue
         cur['_lines'].append(ln)
     close()
@@ -64,7 +66,7 @@ def parse_thread(lines):
 
 def finish(m):
     lines = m.pop('_lines')
-    m['raw'] = '\n'.join(lines)
+    m['raw'] = '\n'.join(lines[1:] if m.get('fragment') else lines)
     body_lines = lines[1:]
     time, edited, quotes, attach, react, body = '', False, [], [], [], []
     i = 0
