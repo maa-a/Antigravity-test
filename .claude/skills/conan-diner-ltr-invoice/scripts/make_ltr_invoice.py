@@ -77,7 +77,11 @@ def main():
     ap.add_argument("--date", help="請求日 YYYY/MM/DD（既定：清算書の発行日）")
     ap.add_argument("--due", help="お支払期限 YYYY/MM/DD（既定：清算書の支払期日）")
     ap.add_argument("--deliv", default="", help="納品日 YYYY/MM/DD（既定：空欄）")
-    ap.add_argument("--reg", default="", help="委員会の登録番号")
+    ap.add_argument("--reg", default="", help="登録番号（T＋13桁）")
+    ap.add_argument("--reg-name", default="", help="登録番号の名義（例：株式会社エルティーアール）。請求書では「登録番号：名義」の下に番号")
+    ap.add_argument("--me", default="", help="発行者名（既定：清算書の設定シートの宛先）")
+    ap.add_argument("--set-json", action="append", default=[],
+                    help="別宛の請求書セットを追加するJSON（例：東急レク宛）。キーは SKILL.md 参照")
     ap.add_argument("--bank", default="")
     ap.add_argument("--branch", default="")
     ap.add_argument("--acct-type", default="普通")
@@ -117,7 +121,7 @@ def main():
     how = setting("端数処理：料率計算（③④⑤・販売手数料）") or "四捨五入"
     cust = setting("発行者") or "株式会社エルティーアール"
     addr = setting("住所") or ""
-    me = setting("宛先") or "名探偵コナンダイナー共同事業推進委員会"
+    me = a.me or setting("宛先") or "名探偵コナンダイナー共同事業推進委員会"
 
     # ---- 集計シートの区分別 税抜 ----
     hdr = find_label(sm, "区分", col="C")
@@ -212,7 +216,7 @@ def main():
         "date": a.date or fmt(issue), "no": a.no, "deliv": a.deliv, "due": a.due or fmt(due),
         "subject": subject,
         "cust": cust, "cust_zip": zip_, "cust_addr": street, "cust_bldg": bldg, "cust_person": a.person,
-        "me": me, "me_reg": a.reg,
+        "me": me, "me_reg": a.reg, "me_reg_name": a.reg_name,
         "bank": a.bank, "branch": a.branch, "acct_type": a.acct_type, "acct_no": a.acct_no, "acct_name": a.acct_name,
         "note": "\n".join(note), "sales_name": "", "manual": lines, "products": [],
     }
@@ -240,6 +244,21 @@ def main():
                    "manual": [(f"{what}　{period}売上\n貴社預り金としてのご処理分", tax, 1, None, amt)]})
         extra_sets.append((label, d2))
 
+    # ---- 別宛の請求書（JSON）：例 東急レク宛 ----
+    import json
+    for path in a.set_json:
+        with open(path, encoding="utf-8") as fh:
+            j = json.load(fh)
+        d3 = dict(data)
+        for k in ("date", "no", "deliv", "due", "cust", "cust_zip", "cust_addr", "cust_bldg", "cust_person",
+                  "bank", "branch", "acct_type", "acct_no", "acct_name"):
+            if k in j:
+                d3[k] = j[k]
+        d3["subject"] = j.get("subject", "") + ("　" + period if j.get("subject") and period not in j["subject"] else "")
+        d3["note"] = "\n".join([DEFAULT_NOTE] + [n if n.startswith("・") else "・" + n for n in j.get("note", [])])
+        d3["manual"] = [(it[0], it[2] if len(it) > 2 else "10%", 1, None, int(it[1])) for it in j["items"]]
+        extra_sets.append((j["label"], d3))
+
     out = a.out or f"請求書_LTR_{month.year}年{month.month}月分.xlsx"
     build_workbook(out, data, static_print_rows=a.static_print_rows, extra_sets=extra_sets)
 
@@ -255,9 +274,12 @@ def main():
         print(f"  {i}. {n.splitlines()[0]}  {tax}  {q*p:,}")
     print(f"小計 {net:,} ／ 消費税 {tax_total:,} ／ 合計 {net + tax_total:,}")
     for label, d2 in extra_sets:
-        n, tax, q, _, p = d2["manual"][0]
-        t2 = round_by(q * p * rates[tax], "切捨て")
-        print(f"[{label}] {n.splitlines()[0]}  {tax}  {q*p:,} ／ 消費税 {t2:,} ／ 合計 {q*p + t2:,}")
+        s2 = defaultdict(int)
+        for n, tax, q, _, p in d2["manual"]:
+            s2[tax] += q * p
+            print(f"[{label}] {n.splitlines()[0]}  {tax}  {q*p:,}")
+        t2 = sum(round_by(v * rates[k], "切捨て") for k, v in s2.items())
+        print(f"[{label}] 小計 {sum(s2.values()):,} ／ 消費税 {t2:,} ／ 合計 {sum(s2.values()) + t2:,}")
     print("保存：", out)
 
 

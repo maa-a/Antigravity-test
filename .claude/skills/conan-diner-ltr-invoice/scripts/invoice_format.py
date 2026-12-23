@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 import tempfile
 
 DATA_KEYS = """date, no, deliv, due（日付は "YYYY/MM/DD" 文字列）, subject,
-cust, cust_zip, cust_addr, cust_bldg, cust_person, me, me_reg,
+cust, cust_zip, cust_addr, cust_bldg, cust_person, me, me_reg, me_reg_name,
 bank, branch, acct_type, acct_no, acct_name, note, sales_name,
 manual=[(品名, 税区分, 数量, None, 単価), ...], products=[(JAN, 品目コード, 商品名, 税区分, 上代税抜, 数量), ...]"""
 
@@ -44,6 +44,8 @@ DATE = 'yyyy"年"m"月"d"日"'
 
 L = Alignment(horizontal="left", vertical="center", indent=1)
 L0 = Alignment(horizontal="left", vertical="center")
+NAME_L = Alignment(horizontal="left", vertical="center", shrink_to_fit=True)          # 長い社名は縮小して収める
+NAME_B = Alignment(horizontal="left", vertical="bottom", shrink_to_fit=True)
 LW = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
 LT = Alignment(horizontal="left", vertical="top", wrap_text=True, indent=1)
 C = Alignment(horizontal="center", vertical="center")
@@ -182,10 +184,12 @@ def build_info(ws, sample):
 
     # ---- 発行者 ----
     section(ws, 30, "■ 発行者（自社）")
-    field(31, "me", "社名・屋号", s.get("me"), note="請求書ではこの社名の右端に社印（角印）を重ねます")
+    field(31, "me", "社名・屋号", s.get("me"), note="社印（角印）は印刷後に押印します（画像は入れていません）")
     field(32, "me_reg", "登録番号", s.get("me_reg"), fmt="@",
           note="適格請求書発行事業者の登録番号（T＋13桁）。請求書に常に表示されます")
-    for r in range(33, 39):
+    field(33, "me_reg_name", "登録番号の名義", s.get("me_reg_name"),
+          note="任意。登録番号が他社名義のとき（例：株式会社エルティーアール）。「登録番号：社名」の下に番号を表示")
+    for r in range(34, 39):
         ws.row_dimensions[r].height = 4
 
     # ---- 振込先 ----
@@ -487,7 +491,7 @@ def build_invoice(ws, title, seal):
     ws.row_dimensions[7].height = 10
 
     # 宛先
-    put(ws, "B8:D8", txt("cust", suffix="　御中"), f(15, True), L0)
+    put(ws, "B8:D8", txt("cust", suffix="　御中"), f(15, True), NAME_L)
     underline(ws, "B8:D8", Side(style="medium", color="222222"))
     ws.row_dimensions[8].height = 30
     put(ws, "B9:D9", txt("cust_zip", prefix="〒"), f(9), L0)
@@ -499,14 +503,16 @@ def build_invoice(ws, title, seal):
     put(ws, "B14:D14", "下記の通りご請求申し上げます。", f(10), L0)
 
     # 発行者：社名のみ（右端に社印を重ねる）。登録番号は入力時のみ表示
-    put(ws, "F8:I8", txt("me"), f(13, True), Alignment(horizontal="left", vertical="bottom"))
+    put(ws, "F8:I8", txt("me"), f(13, True), NAME_B)
     underline(ws, "F8:I8", Side(style="thin", color="222222"))
-    put(ws, "F9:I9", f'="登録番号："&{ref("me_reg")}', f(9), L0)
+    put(ws, "F9:I9", f'="登録番号："&IF({ref("me_reg_name")}="",{ref("me_reg")},{ref("me_reg_name")})', f(9), L0)
+    put(ws, "F10:I10", f'=IF({ref("me_reg_name")}="","","　　　　　"&{ref("me_reg")})', f(9), L0)
     for r in range(9, 15):
         ws.row_dimensions[r].height = 15
-    img = XLImage(seal)
-    img.width = img.height = 68
-    ws.add_image(img, "I8")
+    if seal:  # 社印の目安画像（既定では入れない：角印は印刷後に押印）
+        img = XLImage(seal)
+        img.width = img.height = 68
+        ws.add_image(img, "I8")
     ws.row_dimensions[15].height = 10
 
     # 件名
@@ -686,13 +692,14 @@ def build_receipt(ws, title="受領書", invoice_sheet="請求書"):
     ws.row_dimensions[7].height = 10
 
     # 宛先＝請求書の発行者（返送先）
-    put(ws, "B8:D8", txt("me", suffix="　御中"), f(15, True), L0)
+    put(ws, "B8:D8", txt("me", suffix="　御中"), f(15, True), NAME_L)
     underline(ws, "B8:D8", Side(style="medium", color="222222"))
     ws.row_dimensions[8].height = 30
-    put(ws, "B9:D9", f'="登録番号："&{ref("me_reg")}', f(9, color=GRAY), L0)
+    put(ws, "B9:D9", f'="登録番号："&IF({ref("me_reg_name")}="",{ref("me_reg")},{ref("me_reg_name")})', f(9, color=GRAY), L0)
+    put(ws, "B10:D10", f'=IF({ref("me_reg_name")}="","","　　　　　"&{ref("me_reg")})', f(9, color=GRAY), L0)
 
     # 受領者＝請求先（先方）
-    put(ws, "F8:I8", txt("cust"), f(13, True), Alignment(horizontal="left", vertical="bottom"))
+    put(ws, "F8:I8", txt("cust"), f(13, True), NAME_B)
     underline(ws, "F8:I8", Side(style="thin", color="222222"))
     put(ws, "F9:I9", txt("cust_zip", prefix="〒"), f(9), L0)
     put(ws, "F10:I10", txt("cust_addr"), f(9), L0)
@@ -833,7 +840,7 @@ def _add_set(wb, label, sample, seal):
         _use_names("基本情報", "売上計算")
 
 
-def build_workbook(OUT, sample=None, static_print_rows=None, extra_sets=None):
+def build_workbook(OUT, sample=None, static_print_rows=None, extra_sets=None, seal_guide=False):
     """OUT に請求書ブックを保存する。static_print_rows は検証用（LibreOfficeは数式の印刷範囲に非対応）。
     extra_sets=[(ラベル, sample), ...] で、同じブックに別宛・別内容の請求書セットをシートで追加する。"""
     sample = sample or {}
@@ -844,7 +851,7 @@ def build_workbook(OUT, sample=None, static_print_rows=None, extra_sets=None):
     ws_info.title = INFO
     build_info(ws_info, sample)
     build_calc(wb.create_sheet(CALC), sample)
-    seal = seal_png()
+    seal = seal_png() if seal_guide else None
     # 1ページ目の高さから倍率を決め、その倍率で横幅いっぱいになるよう列幅を広げる
     LAYOUT["scale"] = 100
     tmp = Workbook().active
