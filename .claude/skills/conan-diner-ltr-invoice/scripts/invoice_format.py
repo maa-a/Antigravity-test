@@ -654,17 +654,21 @@ def item_row_receipt(ws, r, k, stripe, last):
     st = TINT if stripe else None
     ws.row_dimensions[r].height = 25
     put(ws, f"B{r}", f'=IF(C{r}="","",{k})', f(9), C, fill=st)
-    put(ws, f"C{r}:F{r}", pick("B"), f(9), LW, fill=st)
-    put(ws, f"G{r}:H{r}", pick("D"), f(9), C, fill=st)
-    put(ws, f"I{r}", pick("E"), f(9), R, fill=st, fmt=NUM)
+    put(ws, f"C{r}:D{r}", pick("B"), f(9), LW, fill=st)
+    put(ws, f"E{r}", pick("D"), f(9), C, fill=st)
+    put(ws, f"F{r}:G{r}", pick("E"), f(9), R, fill=st, fmt=NUM)
+    # 金額（税抜）＝数量×単価（四捨五入）。請求書の明細金額と同じ
+    q, p = pick("E")[1:], pick("G")[1:]
+    put(ws, f"H{r}:I{r}", f'=IFERROR(ROUND({q}*{p},0),"")', f(9), R, fill=st, fmt=NUM)
     for col in "BCDEFGHI":
-        left = thin if col == "B" else (hair if col in ("C", "G", "I") else None)
-        right = thin if col == "I" else (hair if col in ("B", "F", "H") else None)
+        left = thin if col == "B" else (hair if col in ("C", "E", "F", "H") else None)
+        right = thin if col == "I" else (hair if col in ("B", "D", "E", "G") else None)
         ws[f"{col}{r}"].border = Border(left=left, right=right, top=hair, bottom=thin if last else hair)
 
 
 def item_header_receipt(ws, r):
-    for rng_, t in [(f"B{r}", "No."), (f"C{r}:F{r}", "品名 / 内容"), (f"G{r}:H{r}", "税区分"), (f"I{r}", "数量")]:
+    for rng_, t in [(f"B{r}", "No."), (f"C{r}:D{r}", "品名 / 内容"), (f"E{r}", "税区分"), (f"F{r}:G{r}", "数量"),
+                    (f"H{r}:I{r}", "金額（税抜）")]:
         put(ws, rng_, t, f(9, True, "FFFFFF"), C, fill=ACC)
     box(ws, f"B{r}:I{r}", thin, Side(style="thin", color="FFFFFF"))
     ws.row_dimensions[r].height = 20
@@ -734,15 +738,21 @@ def build_receipt(ws, title="受領書", invoice_sheet="請求書"):
     ws.row_dimensions[38].height = 14
 
     # 受領確認欄
-    put(ws, "E39:I39", "受領確認欄（ご記入または社判のうえ、ご返送ください）", f(9, True, "FFFFFF"), L, fill=ACC)
+    # 左下：金額の内訳（税抜・消費税・税込）。請求書の小計・消費税・合計と連動
+    put(ws, "B39:D39", "金額の内訳", f(9, True, "FFFFFF"), L, fill=ACC)
+    for r0, lab, cell, bold in [(40, "小計（税抜）", "I39", False), (42, "消費税", "I40", False), (44, "合計（税込）", "I41", True)]:
+        put(ws, f"B{r0}:C{r0+1}", lab, f(9, True, ACC), C, fill=TINT)
+        put(ws, f"D{r0}:D{r0+1}", f"='{invoice_sheet}'!{cell}", f(11 if bold else 10, bold), R, fmt='"¥"#,##0')
+    box(ws, "B40:D45", thin, hair)
+    put(ws, "F39:I39", "受領確認欄（ご記入または社判のうえ、ご返送ください）", f(9, True, "FFFFFF"), L, fill=ACC)
     ws.row_dimensions[39].height = 20
     # 印鑑のない会社もあるため受領印の枠は設けない。貴社名・ご所属・ご氏名は手書きでも社判でもよいよう、
-    # 枠の幅いっぱい（約85mm×30mm）の空欄にする（社判の一般的な大きさ 約60〜70mm×20〜25mm が入る）
-    put(ws, "E40:F41", "受領日", f(9, True, ACC), C, fill=TINT)
-    put(ws, "G40:I41", "　　　年　　月　　日", f(10), C)
-    put(ws, "E42:I42", "貴社名・ご所属・ご氏名（ご記入、または社判を押してください）", f(8, True, ACC), L, fill=TINT)
-    put(ws, "E43:I47", None, f(10), C)
-    box(ws, "E40:I47", thin, hair)
+    # 枠の幅いっぱい（約69mm×30mm）の空欄にする（社判の一般的な大きさ 約60〜70mm×20〜25mm が入る）
+    put(ws, "F40:G41", "受領日", f(9, True, ACC), C, fill=TINT)
+    put(ws, "H40:I41", "　　年　　月　　日", f(10), C)
+    put(ws, "F42:I42", "貴社名・ご所属・ご氏名（ご記入または社判）", f(8, True, ACC), L, fill=TINT)
+    put(ws, "F43:I47", None, f(10), C)
+    box(ws, "F40:I47", thin, hair)
     for r in range(40, 42):
         ws.row_dimensions[r].height = 20
     ws.row_dimensions[42].height = 16
