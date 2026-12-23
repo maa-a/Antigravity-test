@@ -85,7 +85,7 @@ def main():
     ap.add_argument("--acct-name", default="")
     ap.add_argument("--person", default="", help="先方ご担当者")
     ap.add_argument("--deposit", action="append", default=[],
-                    help="預り金処理用の請求書をシートで追加：'シート名ラベル|相手・内容|金額[|税区分（既定 不課税）]'（複数可）")
+                    help="預り金処理用の請求書をシートで追加：'シート名ラベル|相手・内容|金額[|税区分（既定 10%）]'（複数可）")
     ap.add_argument("--deposit-note", action="append", default=[], help="預り金請求書の備考に追加する行")
     ap.add_argument("--check-only", action="store_true", help="照合だけして請求書は作らない")
     ap.add_argument("--force", action="store_true", help="照合で不一致があっても作る")
@@ -227,7 +227,7 @@ def main():
         if len(parts) < 3:
             sys.exit(f"--deposit の形式が違います：{dep}（'ラベル|相手・内容|金額[|税区分]'）")
         label, what, amt = parts[0], parts[1], int(parts[2].replace(",", ""))
-        tax = parts[3] if len(parts) > 3 else "不課税"
+        tax = parts[3] if len(parts) > 3 else "10%"
         if yoyaku:
             print(f"参考：清算書 集計「予約」税抜 {yoyaku[0]:,}／消費税 {yoyaku[1]:,}／税込 {yoyaku[2]:,}"
                   f"　→ 指定額 {amt:,} は{'税抜と一致' if amt == yoyaku[0] else '税込と一致' if amt == yoyaku[2] else '一致なし（要確認）'}")
