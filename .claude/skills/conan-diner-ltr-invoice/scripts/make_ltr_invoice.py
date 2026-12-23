@@ -47,6 +47,21 @@ def to_date(v):
     return None
 
 
+def month_end(d):
+    """d の月の末日"""
+    nxt = dt.date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    return nxt - dt.timedelta(days=1)
+
+
+def next_month_end(d):
+    """d の翌月の末日（月末締め・翌月末払いの支払期限）"""
+    return month_end(month_end(d) + dt.timedelta(days=1))
+
+
+def parse_ymd(s):
+    return dt.date(*map(int, s.replace("-", "/").split("/")))
+
+
 def round_by(x, how):
     q = {"切捨て": ROUND_DOWN, "切り捨て": ROUND_DOWN, "切上げ": ROUND_UP, "切り上げ": ROUND_UP}.get(how, ROUND_HALF_UP)
     return int(Decimal(str(x)).quantize(Decimal("1"), rounding=q))
@@ -73,10 +88,10 @@ def main():
                     help='追加明細 "品名|税抜金額[|税区分]"。品名内の \\n は改行。複数可')
     ap.add_argument("--subject", help="件名（「 YYYY年M月分」は自動で付く）")
     ap.add_argument("--note", action="append", default=[], help="備考に追加する行（複数可）")
-    ap.add_argument("--no", default="", help="請求書番号")
-    ap.add_argument("--date", help="請求日 YYYY/MM/DD（既定：清算書の発行日）")
-    ap.add_argument("--due", help="お支払期限 YYYY/MM/DD（既定：清算書の支払期日）")
-    ap.add_argument("--deliv", default="", help="納品日 YYYY/MM/DD（既定：空欄）")
+    ap.add_argument("--no", default=None, help="請求書番号（既定：請求日のYYYYMMDD-1。同じ宛先・同じ請求日で2枚目以降は-2,-3…）")
+    ap.add_argument("--date", help="請求日 YYYY/MM/DD（既定：計上月の月末日）")
+    ap.add_argument("--due", help="お支払期限 YYYY/MM/DD（既定：請求日の翌月末＝月末締め翌月末払い）")
+    ap.add_argument("--deliv", default=None, help="納品日 YYYY/MM/DD（既定：請求日と同じ）")
     ap.add_argument("--reg", default="", help="登録番号（T＋13桁）")
     ap.add_argument("--reg-name", default="", help="登録番号の名義（例：株式会社エルティーアール）。請求書では「登録番号：名義」の下に番号")
     ap.add_argument("--me", default="", help="発行者名（既定：清算書の設定シートの宛先）")
@@ -213,7 +228,8 @@ def main():
     fmt = lambda d: d.strftime("%Y/%m/%d") if d else ""
     subject = (a.subject or "「名探偵コナンダイナー」本グッズ販売手数料") + "　" + period
     data = {
-        "date": a.date or fmt(issue), "no": a.no, "deliv": a.deliv, "due": a.due or fmt(due),
+        "date": a.date or fmt(month_end(month)), "no": a.no, "deliv": a.deliv,
+        "due": a.due or fmt(next_month_end(parse_ymd(a.date) if a.date else month)),
         "subject": subject,
         "cust": cust, "cust_zip": zip_, "cust_addr": street, "cust_bldg": bldg, "cust_person": a.person,
         "me": me, "me_reg": a.reg, "me_reg_name": a.reg_name,
@@ -250,6 +266,13 @@ def main():
         with open(path, encoding="utf-8") as fh:
             j = json.load(fh)
         d3 = dict(data)
+        # 日付の既定：JSONの "month"（例 "2026-12"）の月末が請求日、翌月末が支払期限（20日締めのBEENOSも同じ）
+        if "month" in j:
+            m = dt.date(*map(int, j["month"].split("-")[:2]), 1)
+            d3["date"] = fmt(month_end(m))
+            d3["due"] = fmt(next_month_end(m))
+            d3["no"] = None
+            d3["deliv"] = None
         for k in ("date", "no", "deliv", "due", "cust", "cust_zip", "cust_addr", "cust_bldg", "cust_person",
                   "bank", "branch", "acct_type", "acct_no", "acct_name"):
             if k in j:
@@ -261,6 +284,20 @@ def main():
         d3["note"] = "\n".join([DEFAULT_NOTE] + [n if n.startswith("・") else "・" + n for n in j.get("note", [])])
         d3["manual"] = [(it[0], it[2] if len(it) > 2 else "10%", 1, None, int(it[1])) for it in j["items"]]
         extra_sets.append((j["label"], d3))
+
+    # ---- 請求書番号・納品日の既定 ----
+    # 番号＝請求日のYYYYMMDD-1。同じ宛先・同じ請求日の2枚目以降は -2, -3 …。納品日の既定は請求日と同じ
+    seq = defaultdict(int)
+    for d in [data] + [d for _, d in extra_sets]:
+        if d.get("deliv") is None:
+            d["deliv"] = d["date"]
+        if d.get("no") is None:
+            if d["date"]:
+                key = (d["cust"], d["date"])
+                seq[key] += 1
+                d["no"] = d["date"].replace("/", "") + f"-{seq[key]}"
+            else:
+                d["no"] = ""
 
     out = a.out or f"請求書_LTR_{month.year}年{month.month}月分.xlsx"
     build_workbook(out, data, static_print_rows=a.static_print_rows, extra_sets=extra_sets)
