@@ -734,23 +734,23 @@ def build_receipt(ws, title="受領書", invoice_sheet="請求書"):
     ws.row_dimensions[38].height = 14
 
     # 受領確認欄
-    put(ws, "B39:I39", "受領確認欄（ご記入のうえ、ご返送ください）", f(10, True, "FFFFFF"), L, fill=ACC)
+    put(ws, "E39:I39", "受領確認欄（ご記入のうえ、ご返送ください）", f(9, True, "FFFFFF"), L, fill=ACC)
     ws.row_dimensions[39].height = 20
     # 印鑑のない会社もあるため、受領印・ご署名の欄は設けない
-    fields = [(40, "受領日", "　　　　　年　　　月　　　日", C),
+    fields = [(40, "受領日", "　　　年　　月　　日", C),
               (42, "貴社名", txt("cust"), L),
               (44, "ご所属・ご氏名", None, L)]
     for r, lab, val, al in fields:
-        put(ws, f"B{r}:C{r+1}", lab, f(9, True, ACC), C, fill=TINT)
-        put(ws, f"D{r}:I{r+1}", val, f(11), al)
-    box(ws, "B40:I45", thin, hair)
+        put(ws, f"E{r}:F{r+1}", lab, f(9, True, ACC), C, fill=TINT)
+        put(ws, f"G{r}:I{r+1}", val, f(10), Alignment(horizontal=al.horizontal, vertical="center", indent=al.indent, shrink_to_fit=True))
+    box(ws, "E40:I45", thin, hair)  # 右寄せ・幅は右半分
     for r in range(40, 46):
         ws.row_dimensions[r].height = 20
     ws.row_dimensions[46].height = ws.row_dimensions[47].height = 4
     ws.row_dimensions[48].height = 8
     put(ws, "B49:I49", "※ お手数ですが、受領日・貴社名・ご所属・ご氏名をご記入のうえ、本書をPDF等でご返送くださいますようお願いいたします。",
-        f(8, color=GRAY), L0)
-    put(ws, "B50:I50", f'=IF({ref("me")}="","","ご返送先：" & {ref("me")})', f(8, color=GRAY), L0)
+        f(8, color=GRAY), R0)
+    put(ws, "B50:I50", f'=IF({ref("me")}="","","ご返送先：" & {ref("me")})', f(8, color=GRAY), R0)
     ws.row_dimensions[49].height = ws.row_dimensions[50].height = 16
     ws.row_dimensions[51].height = ws.row_dimensions[52].height = 4
 
