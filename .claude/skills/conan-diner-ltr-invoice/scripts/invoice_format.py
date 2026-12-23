@@ -806,10 +806,39 @@ def page1_height(ws):
 # A4縦：印刷可能 約 537pt × 777pt（余白込み）。1ページ目が収まる倍率を計算
 COLW = 2 + 4.5 + 11 + 34 + 10 + 7 + 3 + 12.5 + 14.5 + 2
 width_pt = (COLW * 7 + 5) * 0.75
-def build_workbook(OUT, sample=None, static_print_rows=None):
-    """OUT に請求書ブックを保存する。static_print_rows は検証用（LibreOfficeは数式の印刷範囲に非対応）。"""
+def _use_names(info, calc, quote=False):
+    """基本情報／売上計算のシート名を切り替える（追加の請求書セット用）"""
+    global INFO, CALC, BI, CI
+    INFO, CALC = info, calc
+    BI = f"'{info}'!" if quote else f"{info}!"
+    CI = f"'{calc}'!" if quote else f"{calc}!"
+
+
+def _add_set(wb, label, sample, seal):
+    """同じブックに別の請求書セット（基本情報・売上計算・請求書・控・受領書）を追加する。
+    シート名は「請求書（label）」のように付く。用紙上の表題は「請求書」「受領書」のまま。"""
+    REF.clear()
+    _use_names(f"基本情報（{label}）", f"売上計算（{label}）", quote=True)
+    try:
+        build_info(wb.create_sheet(INFO), sample)
+        wb[INFO]["B2"].value = f"基本情報（{label}）"
+        build_calc(wb.create_sheet(CALC), sample)
+        inv = wb.create_sheet(f"請求書（{label}）")
+        build_invoice(inv, "請求書", seal)
+        cp = wb.create_sheet(f"請求書（控）（{label}）")
+        build_invoice(cp, "請求書（控）", seal)
+        rc = wb.create_sheet(f"受領書（{label}）")
+        build_receipt(rc, "受領書", invoice_sheet=inv.title)
+    finally:
+        _use_names("基本情報", "売上計算")
+
+
+def build_workbook(OUT, sample=None, static_print_rows=None, extra_sets=None):
+    """OUT に請求書ブックを保存する。static_print_rows は検証用（LibreOfficeは数式の印刷範囲に非対応）。
+    extra_sets=[(ラベル, sample), ...] で、同じブックに別宛・別内容の請求書セットをシートで追加する。"""
     sample = sample or {}
     REF.clear(); LAYOUT.clear()
+    _use_names("基本情報", "売上計算")
     wb = Workbook()
     ws_info = wb.active
     ws_info.title = INFO
@@ -831,6 +860,8 @@ def build_workbook(OUT, sample=None, static_print_rows=None):
     build_invoice(cp, "請求書（控）", seal)
     rc = wb.create_sheet("受領書")
     build_receipt(rc)
+    for label, extra in (extra_sets or []):
+        _add_set(wb, label, extra or {}, seal)
 
     for idx, (title, formula, ends) in enumerate(LAYOUT["print_areas"]):
         ws = wb[title]

@@ -7,7 +7,11 @@
 例：
   python make_ltr_invoice.py 清算書.xlsx \
       --extra "プレオープン貸切料（終日貸し切り）最低保証額\\n2026年11月24日／最大受け入れ数102名|646000" \
-      --subject "「名探偵コナンダイナー」本グッズ販売手数料・プレオープン貸切料"
+      --subject "「名探偵コナンダイナー」本グッズ販売手数料・プレオープン貸切料" \
+      --deposit "BEENOS|BEENOS（AniBox）|433400"
+
+--deposit を付けると、同じブックに「預り金処理用」の請求書セット（基本情報（BEENOS）／請求書（BEENOS）／
+請求書（控）（BEENOS）／受領書（BEENOS）など）を追加する。宛先・自社名・登録番号・振込先・日付は本体の請求書と同じ。
 """
 import argparse
 import datetime as dt
@@ -80,6 +84,9 @@ def main():
     ap.add_argument("--acct-no", default="")
     ap.add_argument("--acct-name", default="")
     ap.add_argument("--person", default="", help="先方ご担当者")
+    ap.add_argument("--deposit", action="append", default=[],
+                    help="預り金処理用の請求書をシートで追加：'シート名ラベル|相手・内容|金額[|税区分（既定 不課税）]'（複数可）")
+    ap.add_argument("--deposit-note", action="append", default=[], help="預り金請求書の備考に追加する行")
     ap.add_argument("--check-only", action="store_true", help="照合だけして請求書は作らない")
     ap.add_argument("--force", action="store_true", help="照合で不一致があっても作る")
     ap.add_argument("--static-print-rows", type=int, help="検証用：印刷範囲を固定（LibreOfficeでPDF確認するとき 52）")
@@ -209,8 +216,32 @@ def main():
         "bank": a.bank, "branch": a.branch, "acct_type": a.acct_type, "acct_no": a.acct_no, "acct_name": a.acct_name,
         "note": "\n".join(note), "sales_name": "", "manual": lines, "products": [],
     }
+    # ---- 預り金処理用の追加請求書（例：BEENOS（AniBox）の売上） ----
+    extra_sets = []
+    yoyaku = None
+    for r in range(hdr.row + 1, hdr.row + 20):
+        if sm.cell(row=r, column=3).value == "予約":
+            yoyaku = [sm.cell(row=r, column=j).value or 0 for j in (col_net, col_net + 1, col_net + 2)]
+    for dep in a.deposit:
+        parts = dep.split("|")
+        if len(parts) < 3:
+            sys.exit(f"--deposit の形式が違います：{dep}（'ラベル|相手・内容|金額[|税区分]'）")
+        label, what, amt = parts[0], parts[1], int(parts[2].replace(",", ""))
+        tax = parts[3] if len(parts) > 3 else "不課税"
+        if yoyaku:
+            print(f"参考：清算書 集計「予約」税抜 {yoyaku[0]:,}／消費税 {yoyaku[1]:,}／税込 {yoyaku[2]:,}"
+                  f"　→ 指定額 {amt:,} は{'税抜と一致' if amt == yoyaku[0] else '税込と一致' if amt == yoyaku[2] else '一致なし（要確認）'}")
+        dnote = [DEFAULT_NOTE,
+                 f"・{what}の{period}売上を、貴社にて預り金としてご処理いただくためのご請求です。"]
+        dnote += [n if n.startswith("・") else "・" + n for n in a.deposit_note]
+        d2 = dict(data)
+        d2.update({"subject": f"「名探偵コナンダイナー」{what}売上（預り金）　{period}",
+                   "note": "\n".join(dnote),
+                   "manual": [(f"{what}　{period}売上\n貴社預り金としてのご処理分", tax, 1, None, amt)]})
+        extra_sets.append((label, d2))
+
     out = a.out or f"請求書_LTR_{month.year}年{month.month}月分.xlsx"
-    build_workbook(out, data, static_print_rows=a.static_print_rows)
+    build_workbook(out, data, static_print_rows=a.static_print_rows, extra_sets=extra_sets)
 
     # ---- 合計（税率ごとに1回・切り捨て） ----
     rates = {"10%": 0.10, "軽減8%": 0.08, "非課税": 0, "不課税": 0}
@@ -223,6 +254,10 @@ def main():
     for i, (n, tax, q, _, p) in enumerate(lines, 1):
         print(f"  {i}. {n.splitlines()[0]}  {tax}  {q*p:,}")
     print(f"小計 {net:,} ／ 消費税 {tax_total:,} ／ 合計 {net + tax_total:,}")
+    for label, d2 in extra_sets:
+        n, tax, q, _, p = d2["manual"][0]
+        t2 = round_by(q * p * rates[tax], "切捨て")
+        print(f"[{label}] {n.splitlines()[0]}  {tax}  {q*p:,} ／ 消費税 {t2:,} ／ 合計 {q*p + t2:,}")
     print("保存：", out)
 
 
