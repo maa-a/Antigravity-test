@@ -254,7 +254,10 @@ def main():
                   "bank", "branch", "acct_type", "acct_no", "acct_name"):
             if k in j:
                 d3[k] = j[k]
-        d3["subject"] = j.get("subject", "") + ("　" + period if j.get("subject") and period not in j["subject"] else "")
+        import re
+        subj = j.get("subject", "")
+        # 件名に「YYYY年M月」が入っていなければ清算書の計上月を付ける
+        d3["subject"] = subj + ("　" + period if subj and not re.search(r"\d{4}年\d{1,2}月", subj) else "")
         d3["note"] = "\n".join([DEFAULT_NOTE] + [n if n.startswith("・") else "・" + n for n in j.get("note", [])])
         d3["manual"] = [(it[0], it[2] if len(it) > 2 else "10%", 1, None, int(it[1])) for it in j["items"]]
         extra_sets.append((j["label"], d3))
