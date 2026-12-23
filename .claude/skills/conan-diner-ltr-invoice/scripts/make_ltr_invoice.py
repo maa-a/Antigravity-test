@@ -54,8 +54,11 @@ def month_end(d):
 
 
 def next_month_end(d):
-    """d の翌月の末日（月末締め・翌月末払いの支払期限）"""
-    return month_end(month_end(d) + dt.timedelta(days=1))
+    """d の翌月の末日（月末締め・翌月末払いの支払期限）。土日なら直前の金曜日（祝日は考慮しない）"""
+    e = month_end(month_end(d) + dt.timedelta(days=1))
+    while e.weekday() >= 5:
+        e -= dt.timedelta(days=1)
+    return e
 
 
 def parse_ymd(s):
