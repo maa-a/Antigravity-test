@@ -64,7 +64,7 @@ def banner(r, text, size=10, bold=False, h=18):
 banner(1, '神戸会場（12/16〜1/7）販売分の払出に必要な倉庫移動（DB00 DBS倉庫 → CX01 CX催事）', 14, True, 26)
 banner(2, '手順：①12月の払出（1-3シートのG列・K列）を先に処理 → ②神戸の販売数が確定したら黄色の列に入力 → ③オレンジの列の数をDB00→CX01へ移動依頼 → ④「神戸で払い出す数」をCX01から払い出す。')
 banner(3, '在庫はSAP 12/29（「SAP 12.29（参照用）」シート）を品目コード＋保管場所コードで参照。宿儺の指風お菓子はSAP上ZZ01 その他にあるため、ZZ01から払い出す（DB00→CX01の移動対象外）。')
-banner(4, '販売数はSPJ報告の単位で入力（ポストカードはセット数、お菓子はセット数＝1セット10個）。入数を掛けてSAP単位にする。脱兎クリップのみはセット側（ポーチ入りクリップセット）の販売数が自動で入る。')
+banner(4, '販売数はSPJ報告の単位で入力（ポストカードはセット数、お菓子はセット数＝1セット10本）。入数を掛けてSAP単位にする。脱兎クリップのみはセット側（ポーチ入りクリップセット）の販売数が自動で入る。')
 H = 6
 for i, (h, _) in enumerate(cols, 1):
     c = ws.cell(H, i, h); c.font = Font(name=F, bold=True, color='FFFFFF'); c.border = BD
@@ -73,7 +73,7 @@ for i, (h, _) in enumerate(cols, 1):
 ws.row_dimensions[H].height = 62
 
 notes = {
- 'CX2509JKSSKFINGER': 'SAP上ZZ01 その他にある。12月の払出3,630の後の残り12,000から神戸の販売分を払い出す（移動不要）。神戸出荷は500個＝50セット。',
+ 'CX2509JKSSKFINGER': 'SAP上ZZ01 その他にある。12月の払出3,630本の後の残り12,000本から神戸の販売分を払い出す（移動不要）。1セット＝10本。神戸納品500セット＝5,000本。販売数はセット数で入力（×10）。',
  'CX2509JKSDTPCHCLP2': 'JANなし。神戸ではポーチ入りクリップセットと同じ販売数を払い出す（販売数はセット側から自動）。',
  'CX2509JKSDTPCHCLP': '脱兎クリップのみ（CX2509JKSDTPCHCLP2）も同じ数を同時に払い出す。',
  'CX2509JKSIRG-GE17': '遠藤さん持ち込み1個を含めた販売数を入力（2個売れたら2）。',
@@ -83,7 +83,7 @@ notes = {
 r = H + 1; k = 1; clp_row = None
 for r13, jan, code, name, pack in rows13:
     jan = str(jan); pk = pack or 1
-    kb = 500 if code == 'CX2509JKSSKFINGER' else (40 if code == 'CX2509JKSDTPCHCLP2' else (kobe.get(jan, 0) or 0) * pk)
+    kb = 5000 if code == 'CX2509JKSSKFINGER' else (40 if code == 'CX2509JKSDTPCHCLP2' else (kobe.get(jan, 0) or 0) * pk)
     if not kb:
         continue
     snack = code == 'CX2509JKSSKFINGER'
