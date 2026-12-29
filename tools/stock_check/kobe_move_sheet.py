@@ -38,6 +38,9 @@ sumif = lambda code_cell, loc: f'=SUMIFS({rng("F")},{rng("B")},{code_cell},{rng(
 # ---- 神戸出荷数（MAPPA照合のJ列、ロジ単位）
 mp = openpyxl.load_workbook(mappa_path, data_only=True)['照合（社内）']
 kobe = {str(mp.cell(r, 2).value): (mp.cell(r, 10).value or 0) for r in range(5, 47)}
+# 追加納品（12/17出荷・12/24出荷）
+EXTRA = {'4515142545129': 4000, '4515142545136': 5400}
+for j, q in EXTRA.items(): kobe[j] = kobe.get(j, 0) + q
 
 s13 = wb['1-3.案件別の払出数量']
 S13 = "'1-3.案件別の払出数量'!"
@@ -78,6 +81,8 @@ notes = {
  'CX2509JKSDTPCHCLP': '脱兎クリップのみ（CX2509JKSDTPCHCLP2）も同じ数を同時に払い出す。',
  'CX2509JKSIRG-GE17': '遠藤さん持ち込み1個を含めた販売数を入力（2個売れたら2）。',
  'CX2509JKSPOSC-KG5': 'ロジ・SPJはセット数、SAPは枚。販売数はセット数で入力（×5）。',
+ 'CX2509JKSBBDG-KG5': '神戸出荷数は初回700＋追加納品（12/17・12/24出荷 各2,000）。',
+ 'CX2509JKSBBDG-SJ9': '神戸出荷数は初回1,700＋追加納品（12/17・12/24出荷 各2,700）。',
  'CX2509JKSPOSC-SJ9': 'ロジ・SPJはセット数、SAPは枚。販売数はセット数で入力（×9）。',
 }
 r = H + 1; k = 1; clp_row = None
